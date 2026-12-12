@@ -1,0 +1,23 @@
+{
+  "Comment": "Bibliotheque LaserRD - vitesses en mm\/s, puissances en %, kerf = largeur du trait en mm, sens : out \/ in \/ on",
+  "Materials": [
+    {
+      "Name": "PMMA",
+      "Thickness": 3,
+      "Speed": 20,
+      "Power": 100,
+      "MinPower": 0,
+      "Kerf": 0.135,
+      "KerfSide": "out"
+    },
+    {
+      "Name": "Medium",
+      "Thickness": 4,
+      "Speed": 15,
+      "Power": 90,
+      "MinPower": 0,
+      "Kerf": 0.135,
+      "KerfSide": "in"
+    }
+  ]
+}

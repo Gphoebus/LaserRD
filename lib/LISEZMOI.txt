@@ -1,0 +1,7 @@
+Copier ici les 3 DLL de SolidWorks si la compilation ne les trouve pas :
+  SolidWorks.Interop.sldworks.dll
+  SolidWorks.Interop.swconst.dll
+  SolidWorks.Interop.swpublished.dll
+Elles se trouvent dans le dossier d installation de SolidWorks, sous-dossier api\redist
+(par defaut C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist).
+Phoebus du F.L.A.L.

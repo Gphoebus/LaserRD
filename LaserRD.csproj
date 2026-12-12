@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LaserRD - Complément SolidWorks 2025 (.NET Framework 4.8, x64) - Phoebus du F.L.A.L. -->
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
+    <ProjectGuid>{6A1C2E41-3B7D-4F0E-9A55-2C9D8E7B1F10}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <RootNamespace>LaserRD</RootNamespace>
+    <AssemblyName>LaserRD</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>latest</LangVersion>
+    <FileAlignment>512</FileAlignment>
+  </PropertyGroup>
+  <!-- Recherche des DLL d'interopérabilité SolidWorks, dans cet ordre :
+       1. dossier lib\ à côté de ce projet (copier les 3 DLL ici si SolidWorks est installé ailleurs)
+       2. api\redist du dossier d'installation par défaut
+       3. racine du dossier d'installation par défaut
+       4. mêmes emplacements sur le lecteur D:
+       On peut aussi forcer : msbuild /p:SwApiDir="chemin" -->
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('$(MSBuildProjectDirectory)\lib\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>$(MSBuildProjectDirectory)\lib</SwApiDir>
+  </PropertyGroup>
+  <!-- Installation dans "SOLIDWORKS (2)" (cas où une ancienne version occupe déjà le dossier "SOLIDWORKS") -->
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS (2)\api\redist\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS (2)\api\redist</SwApiDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS (2)\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS (2)</SwApiDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist</SwApiDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS</SwApiDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist</SwApiDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(SwApiDir)' == '' And Exists('D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SolidWorks.Interop.sldworks.dll') ">
+    <SwApiDir>D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS</SwApiDir>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="SolidWorks.Interop.sldworks">
+      <HintPath>$(SwApiDir)\SolidWorks.Interop.sldworks.dll</HintPath>
+      <EmbedInteropTypes>False</EmbedInteropTypes>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swconst">
+      <HintPath>$(SwApiDir)\SolidWorks.Interop.swconst.dll</HintPath>
+      <EmbedInteropTypes>False</EmbedInteropTypes>
+      <Private>True</Private>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swpublished">
+      <HintPath>$(SwApiDir)\SolidWorks.Interop.swpublished.dll</HintPath>
+      <EmbedInteropTypes>False</EmbedInteropTypes>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="AnchorGrid.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Bootstrap.cs" />
+    <Compile Include="Core\Geometry2D.cs" />
+    <Compile Include="Core\LaserConfig.cs" />
+    <Compile Include="Core\MaterialLibrary.cs" />
+    <Compile Include="Core\RuidaWriter.cs" />
+    <Compile Include="GeometryExtractor.cs" />
+    <Compile Include="HostedControls.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="LaserPage.cs" />
+    <Compile Include="SwAddin.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Icons\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Aide\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="materials.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <!-- Message clair si les DLL SolidWorks ne sont pas trouvées -->
+  <Target Name="CheckSolidWorksInterop" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition=" '$(SwApiDir)' == '' Or !Exists('$(SwApiDir)\SolidWorks.Interop.sldworks.dll') " Text="DLL SolidWorks introuvables. Copiez SolidWorks.Interop.sldworks.dll, SolidWorks.Interop.swconst.dll et SolidWorks.Interop.swpublished.dll (dossier d'installation de SolidWorks, sous-dossier api\redist) dans le dossier lib\ à côté de LaserRD.csproj, puis régénérez." />
+  </Target>
+</Project>
