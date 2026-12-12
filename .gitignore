@@ -361,3 +361,9 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# --- LaserRD ---
+# DLL SolidWorks : a copier sur chaque poste avec trouver_dll_solidworks.bat (version propre a chaque installation)
+lib/*.dll
+# Fichiers temporaires d'export
+*.rd.tmp
