@@ -147,16 +147,23 @@ namespace LaserRD.Core
             // --- En-tête (ordre repris de MeerK40t RDJob.write_header) ---
             // REF_POINT : 0x10 = zéro machine (absolu), 0x11 = origine définie, 0x12 = position actuelle
             Cmd(0xD8, Start == StartMode.MachineZero ? 0x10 : Start == StartMode.UserOrigin ? 0x11 : 0x12);
-            Cmd(0xE6, 0x01);                       // SET_ABSOLUTE
-            Cmd(0xF0);                             // REF_POINT_SET
+            if (Start == StartMode.MachineZero)
+            {
+                Cmd(0xE6, 0x01);                   // SET_ABSOLUTE
+                Cmd(0xF0);                         // REF_POINT_SET
+            }
+            // Modes relatifs (position actuelle / origine) : RDCAM n'écrit ni E6 01 ni F0 (fichier de référence du 15/12/2026).
             Cmd(0xF1, 0x02, 0x00);                 // ENABLE_BLOCK_CUTTING = 0
             Cmd(0xD8, 0x00);                       // START_PROCESS
             Cmd(0xE7, 0x06, Enc35(0), Enc35(0));   // FEED_REPEAT
             Cmd(0xE7, 0x38, 0x00);                 // SET_FEED_AUTO_PAUSE
-            Cmd(0xE7, 0x03, Coord(maxX), Coord(minY)); // PROCESS_TOP_LEFT   (tel que MeerK40t)
-            Cmd(0xE7, 0x07, Coord(minX), Coord(maxY)); // PROCESS_BOTTOM_RIGHT
-            Cmd(0xE7, 0x50, Coord(maxX), Coord(minY)); // DOCUMENT_MIN_POINT
-            Cmd(0xE7, 0x51, Coord(minX), Coord(maxY)); // DOCUMENT_MAX_POINT
+            // Boîte englobante : (X mini, Y mini) puis (X maxi, Y maxi), comme RDCAM.
+            // (La 1.0.0.9 inversait les X comme MeerK40t, dont le repère X est retourné : la machine
+            //  calculait une largeur négative et signalait un débordement en X.)
+            Cmd(0xE7, 0x03, Coord(minX), Coord(minY)); // PROCESS_TOP_LEFT
+            Cmd(0xE7, 0x07, Coord(maxX), Coord(maxY)); // PROCESS_BOTTOM_RIGHT
+            Cmd(0xE7, 0x50, Coord(minX), Coord(minY)); // DOCUMENT_MIN_POINT
+            Cmd(0xE7, 0x51, Coord(maxX), Coord(maxY)); // DOCUMENT_MAX_POINT
             Cmd(0xE7, 0x04, Enc14(1), Enc14(1), Enc14(0), Enc14(0), Enc14(0), Enc14(0), Enc14(0)); // PROCESS_REPEAT
             Cmd(0xE7, 0x05, 0x00);                 // ARRAY_DIRECTION
 
@@ -191,8 +198,9 @@ namespace LaserRD.Core
             Cmd(0xE7, 0x17, Coord(maxX), Coord(maxY));  // ARRAY_MAX_POINT
             Cmd(0xE7, 0x23, Coord(0), Coord(0));        // ARRAY_ADD
             Cmd(0xE7, 0x24, 0x00);                      // ARRAY_MIRROR
-            // ARRAY_REPEAT : valeurs "magiques" relevées dans des fichiers RDWorks (rôle inconnu)
-            Cmd(0xE7, 0x08, Enc14(1), Enc14(1), Enc14(0), Enc14(1123), Enc14(-3328), Enc14(4), Enc14(3480));
+            // Taille du travail (largeur, hauteur), comme RDCAM : E7 37 puis ARRAY_REPEAT E7 08 (1 x 1 copie).
+            Cmd(0xE7, 0x37, Coord(maxX - minX), Coord(maxY - minY));
+            Cmd(0xE7, 0x08, Enc14(1), Enc14(1), Coord(maxX - minX), Coord(maxY - minY));
 
             // --- Corps : une section par couche ---
             long curX = 0, curY = 0;
@@ -223,7 +231,8 @@ namespace LaserRD.Core
                 }
             }
 
-            // --- Fin (write_tail) ---
+            // --- Fin (write_tail, comme RDCAM : ARRAY_END puis BLOCK_END) ---
+            Cmd(0xEB);              // ARRAY_END (ouvert par EA 00)
             WriteLayerEnd();
             long sum = 0;
             foreach (var by in _buf) sum += by;
@@ -327,10 +336,6 @@ namespace LaserRD.Core
 
         public static List<Polyline2D> Transform(List<Polyline2D> polys, Func<Vec2, Vec2> f) =>
             polys.Select(p => new Polyline2D(p.Points.Select(f), p.Closed) { Depth = p.Depth }).ToList();
-
-        /// <summary>Version simple (zéro machine), conservée pour les tests.</summary>
-        public static List<Polyline2D> ToMachine(List<Polyline2D> polys, bool mirrorX, bool mirrorY) =>
-            Transform(polys, MachineTransform(Geometry2D.Bounds(polys), mirrorX, mirrorY, StartMode.MachineZero, Anchor.TopLeft));
 
         /// <summary>Aperçu SVG (même géométrie que le .rd) pour vérification visuelle.</summary>
         public static string ToSvg(List<Polyline2D> polys)

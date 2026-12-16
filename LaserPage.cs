@@ -1,4 +1,4 @@
-// ============================================================================
+﻿// ============================================================================
 //  LaserRD - Panneau PropertyManager (à gauche, à la place du FeatureManager)
 //  Onglet "Travail"      : projection, tracés (calques) avec type de travail, matériau, conditions,
 //                          origine du cycle, enregistrement du .rd
@@ -60,7 +60,7 @@ namespace LaserRD
         private readonly ISldWorks _app;
         private IPropertyManagerPage2 _page;
         private IPropertyManagerPageSelectionbox _selFace, _selTrace;
-        private IPropertyManagerPageCombobox _cmbTrace;
+        private IPropertyManagerPageListbox _lstTrace;   // liste des tracés, toujours visible (1.0.0.2)
         private IPropertyManagerPageTextbox _txtTrace;
         private IPropertyManagerPageCombobox _cmbMat;
         private IPropertyManagerPageTextbox _txtName, _txtFolder, _txtFile;
@@ -89,6 +89,11 @@ namespace LaserRD
         /// <summary>Onglet de chaque contrôle Windows Forms hébergé (pour l'afficher / le masquer au changement d'onglet).</summary>
         private readonly Dictionary<Control, int> _hostTab = new Dictionary<Control, int>();
         private int _curTab = TabWork;
+        // État des options / cases gardé en C# : on ne lit JAMAIS .Checked d'un contrôle du PropertyManager
+        // (plantages get_Checked pendant l'affichage de la page). Mis à jour à l'écriture et dans OnOptionCheck / OnCheckboxCheck.
+        private int _sStart = 2, _sOrient;
+        private bool _sEngrave, _sHoles = true;
+        private KerfSide _sSide = KerfSide.Out, _sLibSide = KerfSide.Out;
         private System.Windows.Forms.Timer _cfgTimer;          // enregistrement automatique différé de la configuration
         private bool _libDirty;                                // éditeur de matériau modifié et non enregistré
         private DateTime _confirmDelete = DateTime.MinValue, _confirmReset = DateTime.MinValue;
@@ -182,25 +187,26 @@ namespace LaserRD
 
             // ---- 2. Tracés (calques) ----
             var gTr = Group(tWork, GrpTrace, "2. Tracés (calques)");
-            _cmbTrace = (IPropertyManagerPageCombobox)gTr.AddControl2(CmbTrace,
-                (short)swPropertyManagerPageControlType_e.swControlType_Combobox, "Tracé courant", _left, _ctlOpts,
-                "Chaque tracé devient un calque du programme .rd, avec son type de travail et ses réglages");
-            _cmbTrace.Style = (int)swPropMgrPageComboBoxStyle_e.swPropMgrPageComboBoxStyle_EditBoxReadOnly;
-            Host(gTr, HostTraceBar, new ButtonBar(new[]
-            {
-                new BarButton("Ajouter", "Crée un nouveau tracé ; sélectionnez ensuite ses entités", () => Click(BtnTraceAdd)),
-                new BarButton("Renommer", "Donne au tracé courant le nom saisi ci-dessous", () => Click(BtnTraceRename)),
-                new BarButton("Supprimer", "Supprime le tracé courant (les entités du modèle ne sont pas touchées)", () => Click(BtnTraceDel))
-            }), "Gestion des tracés", TabWork);
+            Label(gTr, "Tracés du programme (un clic pour choisir) :");
+            // Liste NATIVE de SolidWorks (pas de fenêtre Windows hébergée) : tous les tracés visibles d'un coup
+            _lstTrace = (IPropertyManagerPageListbox)gTr.AddControl2(CmbTrace,
+                (short)swPropertyManagerPageControlType_e.swControlType_Listbox, "Tracés", _left, _ctlOpts,
+                "Chaque ligne = un calque du .rd : n°, nom, type, vitesse et puissance, nombre d'entités, couleur du calque");
+            _ids[_lstTrace] = CmbTrace;
+            _lstTrace.Height = 70;
+            Button(gTr, BtnTraceAdd, "Ajouter un tracé", "Crée un nouveau tracé ; sélectionnez ensuite ses entités");
+            Button(gTr, BtnTraceRename, "Renommer le tracé", "Donne au tracé courant le nom saisi ci-dessous");
+            Button(gTr, BtnTraceDel, "Supprimer le tracé", "Supprime le tracé courant (les entités du modèle ne sont pas touchées)");
             Label(gTr, "Nom :");
             _txtTrace = (IPropertyManagerPageTextbox)gTr.AddControl2(TxtTrace,
                 (short)swPropertyManagerPageControlType_e.swControlType_Textbox, "Nom du tracé", _indent, _ctlOpts, "Nom du tracé (ex. Logo, Contour, Trous)");
+            _ids[_txtTrace] = TxtTrace;
             Label(gTr, "Type de travail :");
             _optCut = Option(gTr, OptCut, "Découpe (traverse la plaque)", _indent);
             _optEngrave = Option(gTr, OptEngrave, "Gravure (surfaces remplies, traits marqués)", _indent);
             Label(gTr, "Contours / surfaces :");
             _selTrace = SelBox(gTr, SelTrace, "Entités du tracé",
-                "Découpe : arêtes, segments, esquisses ou faces (contour). Gravure : faces (remplissage) ou traits (marquage)",
+                "Découpe : faces (profil extrait de leurs arêtes, trous compris) et/ou arêtes, esquisses. Gravure : faces (remplissage) ou traits (marquage)",
                 MarkTrace, 80, false, swUserPreferenceIntegerValue_e.swSystemColorsSelectedItem2,
                 swSelectType_e.swSelFACES, swSelectType_e.swSelEDGES, swSelectType_e.swSelSKETCHSEGS,
                 swSelectType_e.swSelEXTSKETCHSEGS, swSelectType_e.swSelSKETCHES);
@@ -211,9 +217,12 @@ namespace LaserRD
             _cmbMat = (IPropertyManagerPageCombobox)gMat.AddControl2(CmbMat,
                 (short)swPropertyManagerPageControlType_e.swControlType_Combobox, "Matériau", _indent, _ctlOpts,
                 "Remplit les réglages ci-dessous ; vous pouvez ensuite les ajuster pour ce travail");
+            _ids[_cmbMat] = CmbMat;
             _cmbMat.Style = (int)swPropMgrPageComboBoxStyle_e.swPropMgrPageComboBoxStyle_EditBoxReadOnly;
 
-            _gCut = Group(tWork, GrpCut, "Découpe");
+            // Les deux groupes restent TOUJOURS visibles : écrire dans un contrôle d'un groupe masqué
+            // (jamais affiché, ou masqué) faisait planter SolidWorks (sldapiu+0x9BAB70, adresse 0x128).
+            _gCut = Group(tWork, GrpCut, "Découpe (si le tracé est une découpe)");
             var gCut = _gCut;
             Label(gCut, "Vitesse (mm/s) :");
             _numSpeed = Number(gCut, NumSpeed, "Vitesse de découpe en mm/s (unité Ruida)", 0.1, 1000, 1);
@@ -228,11 +237,11 @@ namespace LaserRD
             _optOn = Option(gCut, OptOn, "on : sur le trait", _indent);
             _chkHoles = Check(gCut, ChkHoles, "Trous à la cote aussi",
                 "Coché (conseillé) : pour les trous, le trajet passe à l'intérieur du trou, qui garde ainsi son diamètre");
-            _chkHoles.Checked = true;
+            SetChk(_chkHoles, true); _sHoles = true;
             Label(gCut, "Nombre de passes :");
             _numPasses = Integer(gCut, NumPasses, "Nombre de passages du laser sur chaque contour (1 par défaut)", 1, 20);
 
-            _gEng = Group(tWork, GrpEngrave, "Gravure");
+            _gEng = Group(tWork, GrpEngrave, "Gravure (si le tracé est une gravure)");
             var gEng = _gEng;
             Label(gEng, "Vitesse (mm/s) :");
             _numEngSpeed = Number(gEng, NumEngSpeed, "Vitesse de gravure en mm/s", 0.1, 1000, 5);
@@ -244,7 +253,7 @@ namespace LaserRD
             _numEngPasses = Integer(gEng, NumEngPasses, "Nombre de fois où la gravure est répétée (1 par défaut)", 1, 20);
             _chkEngOutline = Check(gEng, ChkEngOutline, "Graver aussi le contour",
                 "Trace le bord de chaque surface gravée (et de ses trous) en plus du remplissage : bords plus nets");
-            _chkEngOutline.Checked = _lastOutline;
+            SetChk(_chkEngOutline, _lastOutline);
 
             // ---- 4. Programme .rd ----
             var gOut = Group(tWork, GrpOut, "4. Programme .rd");
@@ -252,26 +261,23 @@ namespace LaserRD
             _txtFolder = (IPropertyManagerPageTextbox)gOut.AddControl2(TxtFolder,
                 (short)swPropertyManagerPageControlType_e.swControlType_Textbox, "Dossier", _indent, _ctlOpts,
                 "Dossier où le .rd est écrit (par défaut celui de l'onglet Configuration)");
+            _ids[_txtFolder] = TxtFolder;
             Label(gOut, "Nom (vide = automatique) :");
             _txtFile = (IPropertyManagerPageTextbox)gOut.AddControl2(TxtFile,
                 (short)swPropertyManagerPageControlType_e.swControlType_Textbox, "Nom", _indent, _ctlOpts,
                 "Laisser vide pour un nom automatique : pièce_travail_matériau_épaisseur.rd");
+            _ids[_txtFile] = TxtFile;
             try
             {
                 string dp = (_app.ActiveDoc as IModelDoc2)?.GetPathName() ?? "";
-                _txtFolder.Text = DefaultFolder(dp);
+                SetT(_txtFolder, DefaultFolder(dp));
             }
             catch { }
             _chkSvg = Check(gOut, ChkSvg, "Aperçu .svg en plus", "Écrit un fichier .svg à côté du .rd pour vérifier la géométrie dans un navigateur");
-            _chkSvg.Checked = _lastSvg;
+            SetChk(_chkSvg, _lastSvg);
             _lblCorner = Label(gOut, CornerText());
-            Host(gOut, HostSaveBar, new ButtonBar(new[]
-            {
-                new BarButton("Enregistrer le programme .rd", "Calcule les trajets et écrit le fichier ; un compte rendu s'affiche ensuite", () => Click(BtnSave), true)
-            }, new[]
-            {
-                new BarButton("Ouvrir le dossier", "Ouvre le dossier d'enregistrement dans l'Explorateur", () => Click(BtnOpenFolder))
-            }), "Enregistrement", TabWork);
+            Button(gOut, BtnSave, "Enregistrer le programme .rd", "Calcule les trajets et écrit le fichier ; un compte rendu s'affiche ensuite");
+            Button(gOut, BtnOpenFolder, "Ouvrir le dossier", "Ouvre le dossier d'enregistrement dans l'Explorateur");
             _lblInfo = Label(gOut, "");
 
             // ================= Onglet Bibliothèque : éditeur complet =================
@@ -280,18 +286,17 @@ namespace LaserRD
             _cmbLib = (IPropertyManagerPageCombobox)gLib.AddControl2(CmbLib,
                 (short)swPropertyManagerPageControlType_e.swControlType_Combobox, "Matériau à modifier", _left, _ctlOpts,
                 "Matériau affiché et modifié dans cet onglet");
+            _ids[_cmbLib] = CmbLib;
             _cmbLib.Style = (int)swPropMgrPageComboBoxStyle_e.swPropMgrPageComboBoxStyle_EditBoxReadOnly;
-            Host(gLib, HostLibBar, new ButtonBar(new[]
-            {
-                new BarButton("Nouveau", "Vide les champs avec des valeurs de départ", () => Click(BtnLibNew)),
-                new BarButton("Dupliquer", "Copie le matériau affiché sous un nouveau nom (à enregistrer)", () => Click(BtnLibDup)),
-                new BarButton("Supprimer", "Supprime le matériau affiché (cliquer deux fois pour confirmer)", () => Click(BtnLibDel))
-            }), "Actions sur la liste des matériaux", TabLib);
+            Button(gLib, BtnLibNew, "Nouveau matériau", "Vide les champs avec des valeurs de départ");
+            Button(gLib, BtnLibDup, "Dupliquer le matériau", "Copie le matériau affiché sous un nouveau nom (à enregistrer)");
+            Button(gLib, BtnLibDel, "Supprimer le matériau", "Supprime le matériau affiché (cliquer deux fois pour confirmer)");
 
             var gId = Group(tLib, GrpLibAct, "2. Caractéristiques");
             Label(gId, "Nom :");
             _txtName = (IPropertyManagerPageTextbox)gId.AddControl2(TxtName,
                 (short)swPropertyManagerPageControlType_e.swControlType_Textbox, "Nom", _indent, _ctlOpts, "Nom du matériau (ex. PMMA, Medium, Contreplaqué peuplier)");
+            _ids[_txtName] = TxtName;
             Label(gId, "Épaisseur (mm) :");
             _numThick = Number(gId, NumThick, "Épaisseur de la plaque en mm (nom + épaisseur identifient le matériau)", 0.1, 50, 0.5);
 
@@ -321,16 +326,10 @@ namespace LaserRD
             _lEngPasses = Integer(gLibEng, LNumEngPasses, "Nombre de passes de gravure", 1, 20);
 
             var gLibSave = Group(tLib, GrpLibAct + 2, "3. Enregistrer");
-            Host(gLibSave, HostLibSave, new ButtonBar(new[]
-            {
-                new BarButton("Enregistrer le matériau", "Ajoute le matériau, ou le remplace s'il existe (même nom + même épaisseur)", () => Click(BtnLibSave), true)
-            }), "Enregistre le matériau dans la bibliothèque", TabLib);
+            Button(gLibSave, BtnLibSave, "Enregistrer le matériau", "Ajoute le matériau, ou le remplace s'il existe (même nom + même épaisseur)");
             _lblLib = Label(gLibSave, "Aucune modification.");
-            Host(gLibSave, HostLibTools, new ButtonBar(new[]
-            {
-                new BarButton("Copier l'onglet Travail", "Recopie ici les réglages ajustés dans l'onglet Travail (après un essai réussi)", () => Click(BtnLibFromWork)),
-                new BarButton("Fichier JSON", "Ouvre le fichier bibliothèque dans le Bloc-notes", () => Click(BtnLibOpen))
-            }), "Outils", TabLib);
+            Button(gLibSave, BtnLibFromWork, "Copier l'onglet Travail", "Recopie ici les réglages ajustés dans l'onglet Travail (après un essai réussi)");
+            Button(gLibSave, BtnLibOpen, "Fichier JSON", "Ouvre le fichier bibliothèque dans le Bloc-notes");
 
             // ================= Onglet Configuration =================
             // Enregistrement AUTOMATIQUE à chaque modification : pas de bouton à ne pas oublier
@@ -339,9 +338,10 @@ namespace LaserRD
             _cmbCtl = (IPropertyManagerPageCombobox)gCtl.AddControl2(CmbCtl,
                 (short)swPropertyManagerPageControlType_e.swControlType_Combobox, "Contrôleur", _indent, _ctlOpts,
                 "Carte de commande Ruida de la machine (codage du fichier .rd)");
+            _ids[_cmbCtl] = CmbCtl;
             _cmbCtl.Style = (int)swPropMgrPageComboBoxStyle_e.swPropMgrPageComboBoxStyle_EditBoxReadOnly;
             _cmbCtl.AddItems(Controllers.Names);
-            _cmbCtl.CurrentSelection = (short)Math.Max(0, Array.IndexOf(Controllers.Names, _cfg.Controller));
+            SetSel(_cmbCtl, (short)Math.Max(0, Array.IndexOf(Controllers.Names, _cfg.Controller)));
             // Le coin du zéro machine est géré par le contrôleur (réglage constructeur) : le fichier est toujours
             // écrit comme RDWorks. Ce réglage ne sert qu'à corriger une machine qui découperait à l'envers.
             Label(gCtl, "Orientation du tracé :");
@@ -349,12 +349,13 @@ namespace LaserRD
             _corTR = Option(gCtl, OptCorTR, LaserConfig.OrientationNames[1], _indent);
             _corBL = Option(gCtl, OptCorBL, LaserConfig.OrientationNames[2], _indent);
             _corBR = Option(gCtl, OptCorBR, LaserConfig.OrientationNames[3], _indent);
-            (_cfg.Orientation == 1 ? _corTR : _cfg.Orientation == 2 ? _corBL : _cfg.Orientation == 3 ? _corBR : _corTL).Checked = true;
+            _sOrient = _cfg.Orientation;
+            SetOpt(_cfg.Orientation == 1 ? _corTR : _cfg.Orientation == 2 ? _corBL : _cfg.Orientation == 3 ? _corBR : _corTL);
             Label(gCtl, "Zone de travail X / Y (mm, 0 = sans contrôle) :");
             _numBedW = Number(gCtl, NumBedW, "Course utile en X (mm). 0 = pas de contrôle de dépassement", 0, 3000, 10);
-            _numBedW.Value = _cfg.BedWidth;
+            SetV(_numBedW, _cfg.BedWidth);
             _numBedH = Number(gCtl, NumBedH, "Course utile en Y (mm). 0 = pas de contrôle de dépassement", 0, 3000, 10);
-            _numBedH.Value = _cfg.BedHeight;
+            SetV(_numBedH, _cfg.BedHeight);
 
             // ---- Démarrage du cycle (déplacé depuis l'onglet Travail : réglage de poste, rarement modifié) ----
             var gStart = Group(tCfg, GrpStart, "Démarrage du cycle");
@@ -371,13 +372,15 @@ namespace LaserRD
             wfh.Height = _anchorGrid.Height;
             wfh.SetWindowHandlex64(_anchorGrid.Handle.ToInt64());
             _hostTab[_anchorGrid] = TabCfg;
+            HookHostFocus(_anchorGrid);
             _lblStartHint = Label(gStart, "");
 
             var gPaths = Group(tCfg, GrpCfgPaths, "Dossier des programmes .rd");
             _txtCfgFolder = (IPropertyManagerPageTextbox)gPaths.AddControl2(TxtCfgFolder,
                 (short)swPropertyManagerPageControlType_e.swControlType_Textbox, "Dossier .rd", _left, _ctlOpts,
                 "Cliquez un dossier ci-dessous, ou collez un chemin. Vide = dossier de la pièce.");
-            _txtCfgFolder.Text = _cfg.SaveFolder ?? "";
+            _ids[_txtCfgFolder] = TxtCfgFolder;
+            SetT(_txtCfgFolder, _cfg.SaveFolder ?? "");
             _treeFolder = new FolderTree(null, 150);
             _treeFolder.PathChosen += p => SetPathFromTree(_txtCfgFolder, p);
             Host(gPaths, HostTreeFolder, _treeFolder, "Cliquez le dossier où enregistrer les .rd (ex. la clé USB)", TabCfg);
@@ -387,7 +390,8 @@ namespace LaserRD
             _txtCfgLib = (IPropertyManagerPageTextbox)gLibP.AddControl2(TxtCfgLib,
                 (short)swPropertyManagerPageControlType_e.swControlType_Textbox, "Bibliothèque", _left, _ctlOpts,
                 "Vide = " + MaterialLibrary.DefaultPath + ". Un dossier réseau partage la bibliothèque entre les postes.");
-            _txtCfgLib.Text = _cfg.LibraryPath ?? "";
+            _ids[_txtCfgLib] = TxtCfgLib;
+            SetT(_txtCfgLib, _cfg.LibraryPath ?? "");
             _treeLib = new FolderTree("*.json", 150);
             _treeLib.PathChosen += p => SetPathFromTree(_txtCfgLib,
                 p.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? p : Path.Combine(p, "materials.json"));
@@ -396,32 +400,35 @@ namespace LaserRD
 
             var gCfgAct = Group(tCfg, GrpCfgAct, "Réglages et aide");
             _lblCfg = Label(gCfgAct, "Enregistrement automatique à chaque modification.");
-            Host(gCfgAct, HostCfgBar, new ButtonBar(new[]
-            {
-                new BarButton("Ouvrir le dossier", "Ouvre " + Path.GetDirectoryName(LaserConfig.ConfigPath), () => Click(BtnCfgOpen)),
-                new BarButton("Valeurs d'usine", "Remet les réglages par défaut (cliquer deux fois pour confirmer)", () => Click(BtnCfgReset))
-            }, new[]
-            {
-                new BarButton("Aide : mode d'emploi de LaserRD", "Ouvre l'aide dans le navigateur : onglets, champs, démarche pas à pas avec le kerf", () => Click(BtnHelp), true)
-            }), "Réglages et aide", TabCfg);
+            Button(gCfgAct, BtnCfgOpen, "Ouvrir le dossier", "Ouvre " + Path.GetDirectoryName(LaserConfig.ConfigPath));
+            Button(gCfgAct, BtnCfgReset, "Valeurs d'usine", "Remet les réglages par défaut (cliquer deux fois pour confirmer)");
+            Button(gCfgAct, BtnHelp, "Aide : mode d'emploi de LaserRD", "Ouvre l'aide dans le navigateur : onglets, champs, démarche pas à pas avec le kerf");
+            // Version : libellé posé une fois à la construction, jamais modifié ensuite
+            Label(gCfgAct, "LaserRD version " + VersionText + " · Phoebus du F.L.A.L.");
             UpdatePathHints();
 
             // ---- Valeurs initiales ----
-            (_cfg.StartMode == 0 ? _optStartCurrent : _cfg.StartMode == 1 ? _optStartOrigin : _optStartMachine).Checked = true;
+            _sStart = Math.Max(0, Math.Min(2, _cfg.StartMode));
+            SetOpt(_cfg.StartMode == 0 ? _optStartCurrent : _cfg.StartMode == 1 ? _optStartOrigin : _optStartMachine);
+            RegisterControlNames();
             UpdateStartHint();
-            _lblCorner.Caption = CornerText();
+            SetCap(_lblCorner, CornerText());
             RefreshCombo(_lastMaterial);
             ApplyMaterial(Math.Max(0, Math.Min(_lastMaterial, _lib.Materials.Count - 1)));
             LoadEditor(Math.Max(0, Math.Min(_lastMaterial, _lib.Materials.Count - 1)));
             _st = StateFor(_app.ActiveDoc as IModelDoc2);
             ShowTrace(CurTrace);
             RefreshTraceCombo();
+            SetDirty(false);
             Log.Write("Panneau : construit");
             // UpdateEnables() est appelé dans AfterActivation : on ne grise pas de contrôle avant l'affichage
         }
 
         // ---- Petites fabriques de contrôles ----
         /// <summary>Insère un contrôle Windows Forms dans un groupe du panneau.</summary>
+        /// <summary>Version du complément lue dans l'assembly (Properties\AssemblyInfo.cs).</summary>
+        public static string VersionText => typeof(LaserPage).Assembly.GetName().Version?.ToString() ?? "?";
+
         private void Host(IPropertyManagerPageGroup g, int id, Control c, string tip, int tab)
         {
             var w = (IPropertyManagerPageWindowFromHandle)g.AddControl2(id,
@@ -430,7 +437,17 @@ namespace LaserRD
             w.SetWindowHandlex64(c.Handle.ToInt64());
             _hosted.Add(c);
             _hostTab[c] = tab;
+            HookHostFocus(c);
         }
+
+        /// <summary>
+        /// Bouton NATIF du panneau, un par ligne (texte complet). Les barres de boutons Windows Forms hébergées sont
+        /// abandonnées : après un clic dans une fenêtre Windows Forms, la première écriture dans le panneau
+        /// faisait planter SolidWorks (journal : bouton 17, puis _optCut.Checked).
+        /// </summary>
+        private IPropertyManagerPageButton Button(IPropertyManagerPageGroup g, int id, string caption, string tip)
+            => (IPropertyManagerPageButton)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Button,
+                caption, _left, _ctlOpts, tip);
 
         /// <summary>Clic d'un bouton Windows Forms : même traitement qu'un bouton du panneau.</summary>
         private void Click(int id)
@@ -438,8 +455,15 @@ namespace LaserRD
             if (_active) OnButtonPress(id);
         }
 
-        private IPropertyManagerPageGroup Group(IPropertyManagerPageTab tab, int id, string caption)
-            => (IPropertyManagerPageGroup)tab.AddGroupBox(id, caption, _grpOpts);
+        private IPropertyManagerPageGroup Group(IPropertyManagerPageTab tab, int id, string caption, bool visible = true)
+            => (IPropertyManagerPageGroup)tab.AddGroupBox(id, caption,
+                visible ? _grpOpts : (int)swAddGroupBoxOptions_e.swGroupBoxOptions_Expanded);
+
+        private static string DocKey(IModelDoc2 doc)
+        {
+            try { return doc == null ? "" : (doc.GetPathName() is string p && p.Length > 0 ? p : doc.GetTitle()) ?? ""; }
+            catch { return ""; }
+        }
 
         private IPropertyManagerPageLabel Label(IPropertyManagerPageGroup g, string text)
             => (IPropertyManagerPageLabel)g.AddControl2(_labelId++, (short)swPropertyManagerPageControlType_e.swControlType_Label, text, _left, _ctlOpts, "");
@@ -447,6 +471,7 @@ namespace LaserRD
         private IPropertyManagerPageNumberbox Number(IPropertyManagerPageGroup g, int id, string tip, double min, double max, double inc)
         {
             var nb = (IPropertyManagerPageNumberbox)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Numberbox, tip, _indent, _ctlOpts, tip);
+            _ids[nb] = id;
             nb.SetRange2((int)swNumberboxUnitType_e.swNumberBox_UnitlessDouble, min, max, true, inc, inc * 10, inc / 10);
             return nb;
         }
@@ -454,16 +479,25 @@ namespace LaserRD
         private IPropertyManagerPageNumberbox Integer(IPropertyManagerPageGroup g, int id, string tip, int min, int max)
         {
             var nb = (IPropertyManagerPageNumberbox)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Numberbox, tip, _indent, _ctlOpts, tip);
+            _ids[nb] = id;
             nb.SetRange2((int)swNumberboxUnitType_e.swNumberBox_UnitlessInteger, min, max, true, 1, 1, 1);
-            nb.Value = min;
+            SetV(nb, min);
             return nb;
         }
 
         private IPropertyManagerPageOption Option(IPropertyManagerPageGroup g, int id, string caption, short align)
-            => (IPropertyManagerPageOption)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Option, caption, align, _ctlOpts, caption);
+        {
+            var o = (IPropertyManagerPageOption)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Option, caption, align, _ctlOpts, caption);
+            if (o != null) _ids[o] = id;
+            return o;
+        }
 
         private IPropertyManagerPageCheckbox Check(IPropertyManagerPageGroup g, int id, string caption, string tip)
-            => (IPropertyManagerPageCheckbox)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Checkbox, caption, _left, _ctlOpts, tip);
+        {
+            var c = (IPropertyManagerPageCheckbox)g.AddControl2(id, (short)swPropertyManagerPageControlType_e.swControlType_Checkbox, caption, _left, _ctlOpts, tip);
+            if (c != null) _ids[c] = id;
+            return c;
+        }
 
         private IPropertyManagerPageSelectionbox SelBox(IPropertyManagerPageGroup g, int id, string caption, string tip, int mark,
             short height, bool single, swUserPreferenceIntegerValue_e color, params swSelectType_e[] filters)
@@ -482,27 +516,202 @@ namespace LaserRD
         // --------------------------------------------------------------------
         //  État de l'interface
         // --------------------------------------------------------------------
-        private StartMode Start => _optStartCurrent.Checked ? StartMode.CurrentPosition
-                                 : _optStartOrigin.Checked ? StartMode.UserOrigin : StartMode.MachineZero;
+        private StartMode Start => _sStart == 0 ? StartMode.CurrentPosition : _sStart == 1 ? StartMode.UserOrigin : StartMode.MachineZero;
         private Anchor AnchorPoint => (Anchor)(_anchorGrid?.Selected ?? 0);
 
         /// <summary>Grise les réglages inutiles pour le type de travail et l'origine choisis.</summary>
+        /// <summary>
+        /// Met à jour l'affichage selon le type du tracé courant et l'origine du cycle.
+        /// On NE grise plus les contrôles (Enabled) : changer Enabled sur un contrôle d'un groupe masqué,
+        /// ou d'un onglet non affiché, faisait planter SolidWorks (put_Enabled dans le journal de plantage).
+        /// Le groupe inutile est simplement masqué, et seulement s'il change d'état.
+        /// </summary>
         private void UpdateEnables()
         {
-            bool eng = _optEngrave.Checked, cut = !eng;
-            Enable(_numSpeed, cut); Enable(_numPower, cut); Enable(_numMinPower, cut);
-            Enable(_numKerf, cut); Enable(_optOut, cut); Enable(_optIn, cut); Enable(_optOn, cut); Enable(_chkHoles, cut);
-            Enable(_numPasses, cut);
-            Enable(_numEngSpeed, eng); Enable(_numEngPower, eng); Enable(_numEngStep, eng); Enable(_numEngPasses, eng); Enable(_chkEngOutline, eng);
-            UpdateStartHint();
-            // Divulgation progressive : seul le groupe de réglages utile au tracé courant est affiché
-            Defer(() =>
-            {
-                bool e2 = _optEngrave.Checked;
-                try { if (_gCut != null) _gCut.Visible = !e2; if (_gEng != null) _gEng.Visible = e2; }
-                catch (Exception ex) { Log.Write("Groupes : " + ex.Message); }
-            });
+            if (!_active) return;
+            try { UpdateStartHint(); } catch (Exception ex) { Log.Write("UpdateStartHint : " + ex.Message); }
+            Defer(ApplyGroupVisibility);
         }
+
+        private int _shownGroups = -1;   // -1 = inconnu, 0 = découpe affichée, 1 = gravure affichée
+
+        // ---- Valeurs des contrôles gardées en C# : on n'interroge JAMAIS un contrôle du PropertyManager ----
+        // (get_Value / get_Text / get_CurrentSelection / get_Checked pendant l'affichage faisaient planter SolidWorks).
+        // Écriture : SetV / SetT / SetSel ; lecture : V / T / Sel ; mise à jour par les évènements de l'utilisateur.
+        private readonly Dictionary<object, int> _ids = new Dictionary<object, int>();
+        private readonly Dictionary<int, double> _vNum = new Dictionary<int, double>();
+        private readonly Dictionary<int, string> _vTxt = new Dictionary<int, string>();
+        private readonly Dictionary<int, int> _vSel = new Dictionary<int, int>();
+
+        private void SetV(IPropertyManagerPageNumberbox c, double v, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (c == null) return;
+            bool known = _ids.TryGetValue(c, out int id);
+            if (known && _vNum.TryGetValue(id, out double old) && old == v && _active) return;   // inchangé : aucune écriture
+            if (known) _vNum[id] = v;
+            W(c, "Value=" + v, () => c.Value = v, caller);
+        }
+        private double V(IPropertyManagerPageNumberbox c)
+            => c != null && _ids.TryGetValue(c, out int id) && _vNum.TryGetValue(id, out double v) ? v : 0;
+        private void SetT(IPropertyManagerPageTextbox c, string v, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (c == null) return;
+            v = v ?? "";
+            bool known = _ids.TryGetValue(c, out int id);
+            if (known && _vTxt.TryGetValue(id, out string old) && old == v && _active) return;
+            if (known) _vTxt[id] = v;
+            W(c, "Text", () => c.Text = v, caller);
+        }
+        private string T(IPropertyManagerPageTextbox c)
+            => c != null && _ids.TryGetValue(c, out int id) && _vTxt.TryGetValue(id, out string v) ? v : "";
+        private void SetSel(IPropertyManagerPageCombobox c, int i, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (c == null) return;
+            bool known = _ids.TryGetValue(c, out int id);
+            if (known) _vSel[id] = i;
+            W(c, "CurrentSelection=" + i, () => c.CurrentSelection = (short)i, caller);
+        }
+
+        // ---- Écritures dans le panneau : tracées dans log.txt, et seulement sur l'onglet affiché ----
+        private readonly Dictionary<object, string> _ctlName = new Dictionary<object, string>();
+        private readonly Dictionary<object, int> _ctlTab = new Dictionary<object, int>();
+        private readonly Dictionary<object, Action> _pending = new Dictionary<object, Action>();   // écritures en attente (autre onglet)
+        private readonly Dictionary<object, bool> _vChk = new Dictionary<object, bool>();
+        private readonly Dictionary<object, string> _vCap = new Dictionary<object, string>();
+
+        private static readonly HashSet<string> CfgTabFields = new HashSet<string> {
+            "_cmbCtl", "_corTL", "_corTR", "_corBL", "_corBR", "_numBedW", "_numBedH", "_optStartCurrent", "_optStartOrigin",
+            "_optStartMachine", "_lblStartHint", "_txtCfgFolder", "_txtCfgLib", "_lblFolderHint", "_lblLibHint", "_lblCfg" };
+        private static readonly HashSet<string> LibTabFields = new HashSet<string> {
+            "_cmbLib", "_txtName", "_numThick", "_lSpeed", "_lPower", "_lMinPower", "_lKerf", "_lOut", "_lIn", "_lOn", "_lPasses",
+            "_lEngSpeed", "_lEngPower", "_lEngStep", "_lEngPasses", "_lblLib" };
+
+        /// <summary>Nomme chaque contrôle (nom du champ) et note son onglet, pour le journal et les écritures différées.</summary>
+        private void RegisterControlNames()
+        {
+            _optGroups = new[]
+            {
+                new object[] { _optCut, _optEngrave }, new object[] { _optOut, _optIn, _optOn },
+                new object[] { _lOut, _lIn, _lOn }, new object[] { _corTL, _corTR, _corBL, _corBR },
+                new object[] { _optStartCurrent, _optStartOrigin, _optStartMachine }
+            };
+            foreach (var f in GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
+            {
+                if (!f.FieldType.IsInterface || !f.FieldType.Name.StartsWith("IPropertyManagerPage")) continue;
+                if (f.FieldType == typeof(IPropertyManagerPage2) || f.FieldType == typeof(IPropertyManagerPageGroup)) continue;
+                object v = f.GetValue(this);
+                if (v == null) continue;
+                _ctlName[v] = f.Name;
+                _ctlTab[v] = CfgTabFields.Contains(f.Name) ? TabCfg : LibTabFields.Contains(f.Name) ? TabLib : TabWork;
+            }
+        }
+
+        /// <summary>
+        /// Écrit dans un contrôle du panneau. Une ligne est d'abord écrite dans log.txt (fichier refermé à chaque ligne) :
+        /// en cas de plantage, la dernière ligne désigne l'écriture fautive. Si le contrôle est sur un autre onglet
+        /// que celui affiché, l'écriture est gardée en attente et faite quand on ouvre son onglet.
+        /// </summary>
+        private void W(object c, string what, Action write, string caller)
+        {
+            int tab = _ctlTab.TryGetValue(c, out int tb) ? tb : TabWork;
+            string name = _ctlName.TryGetValue(c, out string nm) ? nm : "?";
+            if (_active && (tab != _curTab || _hostFocus))
+            {
+                _pending[c] = _pending.TryGetValue(c, out Action prev) ? prev + write : write;   // dans l'ordre
+                Log.Write("PMP en attente " + name + "." + what + " (onglet " + tab + (_hostFocus ? ", focus Windows Forms" : "") + ", " + caller + ")");
+                return;
+            }
+            if (_active) Log.Write("PMP " + name + "." + what + " (onglet " + tab + ", " + caller + ")");
+            _pending.Remove(c);
+            write();
+        }
+
+        /// <summary>
+        /// Vrai quand l'utilisateur vient d'agir dans une fenêtre Windows Forms hébergée (explorateur de dossiers,
+        /// grille d'ancrage) : le panneau n'a alors plus le focus et SolidWorks plante si on y écrit.
+        /// Les écritures attendent le prochain évènement natif du panneau (clic sur un champ, un onglet...).
+        /// </summary>
+        private bool _hostFocus;
+
+        private void HookHostFocus(Control c)
+        {
+            c.Enter += (s, e) => { _hostFocus = true; };
+            c.MouseDown += (s, e) => { _hostFocus = true; };
+            foreach (Control ch in c.Controls) HookHostFocus(ch);
+        }
+
+        /// <summary>Évènement natif du panneau : le focus y est revenu, on applique les écritures en attente.</summary>
+        private void PanelBack()
+        {
+            if (!_hostFocus) return;
+            _hostFocus = false;
+            Log.Write("Focus revenu dans le panneau");
+            int tab = _curTab;
+            Defer(() => ApplyPending(tab));
+        }
+
+        /// <summary>Écritures en attente des contrôles de l'onglet qui vient d'être affiché.</summary>
+        private void ApplyPending(int tab)
+        {
+            if (!_active || tab != _curTab || _hostFocus) return;
+            foreach (var kv in _pending.Where(k => _ctlTab.TryGetValue(k.Key, out int t) && t == tab).ToList())
+            {
+                _pending.Remove(kv.Key);
+                string name = _ctlName.TryGetValue(kv.Key, out string nm) ? nm : "?";
+                Log.Write("PMP différé " + name + " (onglet " + tab + ")");
+                bool sup = _suppress;
+                _suppress = true;   // les évènements provoqués par ces écritures ne sont pas des actions de l'utilisateur
+                try { kv.Value(); } catch (Exception ex) { Log.Write("PMP différé " + name + " : " + ex.Message); }
+                finally { _suppress = sup; }
+            }
+        }
+
+        /// <summary>Coche une option (jamais « décocher » : SolidWorks décoche lui-même les autres options du groupe).</summary>
+        private void SetOpt(IPropertyManagerPageOption c, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (c == null) return;
+            if (_active && _optSet.Contains(c)) return;   // déjà cochée : aucune écriture
+            MarkOpt(c);
+            W(c, "Checked=true", () => c.Checked = true, caller);
+        }
+
+        // Options actuellement cochées (une par groupe d'options), tenues à jour en C#
+        private readonly HashSet<object> _optSet = new HashSet<object>();
+        private object[][] _optGroups = new object[0][];
+
+        private void MarkOpt(object c)
+        {
+            foreach (var g in _optGroups) if (Array.IndexOf(g, c) >= 0) foreach (var o in g) _optSet.Remove(o);
+            _optSet.Add(c);
+        }
+
+        private void SetChk(IPropertyManagerPageCheckbox c, bool v, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (c == null) return;
+            if (_active && _vChk.TryGetValue(c, out bool old) && old == v) return;
+            _vChk[c] = v;
+            W(c, "Checked=" + v, () => c.Checked = v, caller);
+        }
+
+        private void SetCap(IPropertyManagerPageLabel c, string v, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (c == null) return;
+            v = v ?? "";
+            if (_active && _vCap.TryGetValue(c, out string old) && old == v) return;
+            _vCap[c] = v;
+            W(c, "Caption", () => c.Caption = v, caller);
+        }
+
+        /// <summary>Trace d'un appel de sélection SolidWorks (avant l'appel).</summary>
+        private void LogSel(string what, int mark, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
+        {
+            if (_active) Log.Write("SEL " + what + " marque " + mark + " (" + caller + ")");
+        }
+        private int Sel(IPropertyManagerPageCombobox c)
+            => c != null && _ids.TryGetValue(c, out int id) && _vSel.TryGetValue(id, out int v) ? v : -1;
+
+        /// <summary>Plus de masquage de groupe (cause des plantages) : les deux groupes restent affichés.</summary>
+        private void ApplyGroupVisibility() { }
 
         private static void Enable(object ctl, bool on)
         {
@@ -519,10 +728,17 @@ namespace LaserRD
             foreach (var cmb in new[] { _cmbMat, _cmbLib })
             {
                 if (cmb == null) continue;
-                cmb.Clear();
-                if (_lib.Materials.Count == 0) continue;
-                cmb.AddItems(_lib.Materials.Select(m => m.DisplayName).ToArray());
-                cmb.CurrentSelection = (short)select;
+                var items = _lib.Materials.Select(m => m.DisplayName).ToArray();
+                var c = cmb;
+                int sel = select;
+                if (_ids.TryGetValue(c, out int cid)) _vSel[cid] = items.Length > 0 ? sel : -1;
+                W(c, "Items(" + items.Length + ")", () =>
+                {
+                    c.Clear();
+                    if (items.Length == 0) return;
+                    c.AddItems(items);
+                    c.CurrentSelection = (short)sel;
+                }, "RefreshCombo");
             }
         }
 
@@ -537,18 +753,17 @@ namespace LaserRD
         /// <summary>Affiche des conditions de découpe et de gravure dans l'onglet Travail.</summary>
         private void ShowParams(Material m)
         {
-            _numSpeed.Value = m.Speed;
-            _numPower.Value = m.Power;
-            _numMinPower.Value = m.MinPower;
-            _numKerf.Value = m.Kerf;
-            _optOut.Checked = m.Side == KerfSide.Out;
-            _optIn.Checked = m.Side == KerfSide.In;
-            _optOn.Checked = m.Side == KerfSide.On;
-            _numEngSpeed.Value = m.EngraveSpeedOrDefault;
-            _numEngPower.Value = m.EngravePowerOrDefault;
-            _numEngStep.Value = m.EngraveStepOrDefault;
-            _numPasses.Value = m.CutPassesOrDefault;
-            _numEngPasses.Value = m.EngravePassesOrDefault;
+            SetV(_numSpeed, m.Speed);
+            SetV(_numPower, m.Power);
+            SetV(_numMinPower, m.MinPower);
+            SetV(_numKerf, m.Kerf);
+            _sSide = m.Side;
+            SetOpt(m.Side == KerfSide.Out ? _optOut : m.Side == KerfSide.In ? _optIn : _optOn);
+            SetV(_numEngSpeed, m.EngraveSpeedOrDefault);
+            SetV(_numEngPower, m.EngravePowerOrDefault);
+            SetV(_numEngStep, m.EngraveStepOrDefault);
+            SetV(_numPasses, m.CutPassesOrDefault);
+            SetV(_numEngPasses, m.EngravePassesOrDefault);
         }
 
         /// <summary>Onglet Bibliothèque : affiche toutes les caractéristiques d'un matériau.</summary>
@@ -577,44 +792,43 @@ namespace LaserRD
 
         private void FillEditor(Material m)
         {
-            _txtName.Text = m.Name;
-            _numThick.Value = m.Thickness;
-            _lSpeed.Value = m.Speed;
-            _lPower.Value = m.Power;
-            _lMinPower.Value = m.MinPower;
-            _lKerf.Value = m.Kerf;
-            _lOut.Checked = m.Side == KerfSide.Out;
-            _lIn.Checked = m.Side == KerfSide.In;
-            _lOn.Checked = m.Side == KerfSide.On;
-            _lPasses.Value = m.CutPassesOrDefault;
-            _lEngSpeed.Value = m.EngraveSpeedOrDefault;
-            _lEngPower.Value = m.EngravePowerOrDefault;
-            _lEngStep.Value = m.EngraveStepOrDefault;
-            _lEngPasses.Value = m.EngravePassesOrDefault;
+            SetT(_txtName, m.Name);
+            SetV(_numThick, m.Thickness);
+            SetV(_lSpeed, m.Speed);
+            SetV(_lPower, m.Power);
+            SetV(_lMinPower, m.MinPower);
+            SetV(_lKerf, m.Kerf);
+            _sLibSide = m.Side;
+            SetOpt(m.Side == KerfSide.Out ? _lOut : m.Side == KerfSide.In ? _lIn : _lOn);
+            SetV(_lPasses, m.CutPassesOrDefault);
+            SetV(_lEngSpeed, m.EngraveSpeedOrDefault);
+            SetV(_lEngPower, m.EngravePowerOrDefault);
+            SetV(_lEngStep, m.EngraveStepOrDefault);
+            SetV(_lEngPasses, m.EngravePassesOrDefault);
         }
 
         /// <summary>Matériau tel qu'il est saisi dans l'onglet Bibliothèque.</summary>
         private Material EditorMaterial() => new Material
         {
-            Name = string.IsNullOrWhiteSpace(_txtName.Text) ? "Sans nom" : _txtName.Text.Trim(),
-            Thickness = _numThick.Value,
-            Speed = _lSpeed.Value,
-            Power = _lPower.Value,
-            MinPower = _lMinPower.Value,
-            Kerf = _lKerf.Value,
-            KerfSide = _lOut.Checked ? "out" : _lIn.Checked ? "in" : "on",
-            CutPasses = Math.Max(1, (int)Math.Round(_lPasses.Value)),
-            EngraveSpeed = _lEngSpeed.Value,
-            EngravePower = _lEngPower.Value,
-            EngraveStep = _lEngStep.Value,
-            EngravePasses = Math.Max(1, (int)Math.Round(_lEngPasses.Value))
+            Name = string.IsNullOrWhiteSpace(T(_txtName)) ? "Sans nom" : T(_txtName).Trim(),
+            Thickness = V(_numThick),
+            Speed = V(_lSpeed),
+            Power = V(_lPower),
+            MinPower = V(_lMinPower),
+            Kerf = V(_lKerf),
+            KerfSide = Material.SideToString(_sLibSide),
+            CutPasses = Math.Max(1, (int)Math.Round(V(_lPasses))),
+            EngraveSpeed = V(_lEngSpeed),
+            EngravePower = V(_lEngPower),
+            EngraveStep = V(_lEngStep),
+            EngravePasses = Math.Max(1, (int)Math.Round(V(_lEngPasses)))
         };
 
-        private KerfSide CurrentSide => _optOut.Checked ? KerfSide.Out : _optIn.Checked ? KerfSide.In : KerfSide.On;
+        private KerfSide CurrentSide => _sSide;
 
         private Material SelectedWorkMaterial()
         {
-            int i = _cmbMat.CurrentSelection;
+            int i = Sel(_cmbMat);
             return i >= 0 && i < _lib.Materials.Count ? _lib.Materials[i] : null;
         }
 
@@ -626,16 +840,16 @@ namespace LaserRD
             {
                 Name = sel?.Name ?? "Sans nom",
                 Thickness = sel?.Thickness ?? 0,
-                Speed = _numSpeed.Value,
-                Power = _numPower.Value,
-                MinPower = _numMinPower.Value,
-                Kerf = _numKerf.Value,
+                Speed = V(_numSpeed),
+                Power = V(_numPower),
+                MinPower = V(_numMinPower),
+                Kerf = V(_numKerf),
                 KerfSide = Material.SideToString(CurrentSide),
-                EngraveSpeed = _numEngSpeed.Value,
-                EngravePower = _numEngPower.Value,
-                EngraveStep = _numEngStep.Value,
-                CutPasses = Math.Max(1, (int)Math.Round(_numPasses.Value)),
-                EngravePasses = Math.Max(1, (int)Math.Round(_numEngPasses.Value))
+                EngraveSpeed = V(_numEngSpeed),
+                EngravePower = V(_numEngPower),
+                EngraveStep = V(_numEngStep),
+                CutPasses = Math.Max(1, (int)Math.Round(V(_numPasses))),
+                EngravePasses = Math.Max(1, (int)Math.Round(V(_numEngPasses)))
             };
         }
 
@@ -651,7 +865,7 @@ namespace LaserRD
 
         private void LibInfo(string text)
         {
-            if (_lblLib != null) _lblLib.Caption = text.Length > 200 ? text.Substring(0, 200) + "..." : text;
+            if (_lblLib != null) SetCap(_lblLib, text.Length > 200 ? text.Substring(0, 200) + "..." : text);
         }
 
         // --------------------------------------------------------------------
@@ -661,8 +875,7 @@ namespace LaserRD
 
         private DocState StateFor(IModelDoc2 doc)
         {
-            string key = "";
-            try { key = doc == null ? "" : (doc.GetPathName() is string p && p.Length > 0 ? p : doc.GetTitle()) ?? ""; } catch { }
+            string key = DocKey(doc);
             if (_states.TryGetValue(key, out var st) && st.Traces.Count > 0) return st;
             // Nouveau document : deux tracés comme avant (gravure, découpe), découpe sélectionnée
             var m = SelectedWorkMaterial() ?? (_lib.Materials.Count > 0 ? _lib.Materials[0] : new Material());
@@ -673,16 +886,64 @@ namespace LaserRD
             return st;
         }
 
+        private string[] _traceLines = new string[0];
+        private int _traceLinesCur = -1;
+
+        private static readonly string[] PaletteNames =
+            { "rouge", "bleu", "vert", "magenta", "jaune", "cyan", "bleu clair", "violet", "gris", "bleu foncé" };
+
+        /// <summary>Ligne de la liste : « 1 · Contour · découpe 10 mm/s 50 % · 3 entités · rouge ».</summary>
+        private static string TraceLine(Trace t, int i)
+        {
+            var m = t.Params ?? new Material();
+            string reg = t.Engrave
+                ? string.Format("gravure {0:0.#} mm/s {1:0.#} %", m.EngraveSpeedOrDefault, m.EngravePowerOrDefault)
+                : string.Format("découpe {0:0.#} mm/s {1:0.#} %", m.Speed, m.Power);
+            int n = t.Refs.Count;
+            return (i + 1) + " · " + t.Name + " · " + reg + " · " + (n == 0 ? "aucune entité" : n + (n > 1 ? " entités" : " entité"))
+                   + " · " + PaletteNames[i % PaletteNames.Length];
+        }
+
+        /// <summary>Remplit la liste des tracés (seulement si son contenu a changé).</summary>
         private void RefreshTraceCombo()
         {
+            if (_st == null || _lstTrace == null) return;
+            var items = _st.Traces.Select((t, i) => TraceLine(t, i)).ToArray();
+            int cur = _st.Cur;
+            _vSel[CmbTrace] = cur;
+            if (_active && items.SequenceEqual(_traceLines) && cur == _traceLinesCur) return;
+            _traceLines = items;
+            _traceLinesCur = cur;
             _suppress = true;
             try
             {
-                _cmbTrace.Clear();
-                _cmbTrace.AddItems(_st.Traces.Select((t, i) => t.Caption(i)).ToArray());
-                _cmbTrace.CurrentSelection = (short)_st.Cur;
+                W(_lstTrace, "Items(" + items.Length + ")", () =>
+                {
+                    _lstTrace.Clear();
+                    _lstTrace.AddItems(items);
+                    _lstTrace.CurrentSelection = (short)cur;
+                }, "RefreshTraceCombo");
             }
             finally { _suppress = false; }
+        }
+
+        /// <summary>Met à jour la liste un peu après une modification des réglages (pas à chaque chiffre tapé).</summary>
+        private System.Windows.Forms.Timer _listTimer;
+        private void ScheduleTraceListRefresh()
+        {
+            if (!_active) return;
+            if (_listTimer == null)
+            {
+                _listTimer = new System.Windows.Forms.Timer { Interval = 800 };
+                _listTimer.Tick += (s, e) =>
+                {
+                    _listTimer.Stop();
+                    try { if (_active && !_hostFocus) RefreshTraceCombo(); }
+                    catch (Exception ex) { Log.Write("Liste des tracés : " + ex.Message); }
+                };
+            }
+            _listTimer.Stop();
+            _listTimer.Start();
         }
 
         /// <summary>Affiche le type et les paramètres d'un tracé (sans toucher à la sélection).</summary>
@@ -691,15 +952,15 @@ namespace LaserRD
             _suppress = true;
             try
             {
-                _optCut.Checked = !t.Engrave;
-                _optEngrave.Checked = t.Engrave;
+                _sEngrave = t.Engrave; _sHoles = t.InvertHoles; _lastOutline = t.Outline;
+                SetOpt(t.Engrave ? _optEngrave : _optCut);
                 ShowParams(t.Params);
-                _chkEngOutline.Checked = t.Outline;
-                _chkHoles.Checked = t.InvertHoles;
-                _txtTrace.Text = t.Name;
+                SetChk(_chkEngOutline, t.Outline);
+                SetChk(_chkHoles, t.InvertHoles);
+                SetT(_txtTrace, t.Name);
                 int mi = _lib.Materials.FindIndex(x => string.Equals(x.Name, t.Params.Name, StringComparison.OrdinalIgnoreCase)
                                                        && Math.Abs(x.Thickness - t.Params.Thickness) < 1e-6);
-                if (mi >= 0) _cmbMat.CurrentSelection = (short)mi;
+                if (mi >= 0) SetSel(_cmbMat, (short)mi);
             }
             finally { _suppress = false; }
         }
@@ -707,11 +968,17 @@ namespace LaserRD
         /// <summary>Range dans le tracé ce qui est affiché (type, paramètres et, si demandé, les entités sélectionnées).</summary>
         private void StoreUi(Trace t, bool withSelection)
         {
-            t.Engrave = _optEngrave.Checked;
+            t.Engrave = _sEngrave;
             t.Params = CurrentMaterial();
-            t.Outline = _chkEngOutline.Checked;
-            t.InvertHoles = _chkHoles.Checked;
-            if (withSelection) t.Refs = CollectRefs(MarkTrace);
+            t.Outline = _lastOutline;
+            t.InvertHoles = _sHoles;
+            if (withSelection)
+            {
+                // entités mémorisées pas encore re-sélectionnées : on le fait d'abord, sinon le tracé serait vidé
+                if (!_ready) { _pendingWake = false; RestoreSelections(); }
+                t.Refs = CollectRefs(MarkTrace);
+                _selDirty = false;
+            }
         }
 
         private ISelectionMgr SelMgr => (_app.ActiveDoc as IModelDoc2)?.SelectionManager as ISelectionMgr;
@@ -719,6 +986,7 @@ namespace LaserRD
         private List<object> CollectRefs(int mark)
         {
             var res = new List<object>();
+            LogSel("CollectRefs", mark);
             var doc = _app.ActiveDoc as IModelDoc2;
             var sel = SelMgr;
             if (doc == null || sel == null) return res;
@@ -737,6 +1005,7 @@ namespace LaserRD
         private List<object> Resolve(IEnumerable<object> refs, List<string> warnings)
         {
             var res = new List<object>();
+            LogSel("Resolve", 0);
             var doc = _app.ActiveDoc as IModelDoc2;
             if (doc == null) return res;
             int lost = 0;
@@ -753,6 +1022,7 @@ namespace LaserRD
 
         private int CountMark(int mark)
         {
+            LogSel("CountMark", mark);
             var sel = SelMgr;
             if (sel == null) return 0;
             int n = sel.GetSelectedObjectCount2(-1), c = 0;
@@ -761,21 +1031,34 @@ namespace LaserRD
         }
 
         /// <summary>Retire de la sélection les entités d'une zone (les autres zones ne bougent pas).</summary>
+        private bool _selBusy;   // nos propres (dé)sélections en cours : les notifications qui en découlent sont ignorées
+
         private void ClearMark(int mark)
         {
+            LogSel("ClearMark", mark);
             var sel = SelMgr;
             if (sel == null) return;
-            for (int i = sel.GetSelectedObjectCount2(-1); i >= 1; i--)
-                if (sel.GetSelectedObjectMark(i) == mark) sel.DeSelect2(i, -1);
+            // on relève d'abord les positions, PUIS on désélectionne (du dernier au premier) :
+            // aucune lecture de la sélection entre deux DeSelect2 (chacun déclenche des notifications)
+            var idx = new List<int>();
+            int n = sel.GetSelectedObjectCount2(-1);
+            for (int i = 1; i <= n; i++) if (sel.GetSelectedObjectMark(i) == mark) idx.Add(i);
+            _selBusy = true;
+            try { for (int k = idx.Count - 1; k >= 0; k--) sel.DeSelect2(idx[k], -1); }
+            finally { _selBusy = false; }
         }
 
         /// <summary>Sélectionne des entités avec la marque d'une zone : elles apparaissent dans cette zone.</summary>
         private void SelectObjects(IEnumerable<object> objs, int mark)
         {
+            LogSel("SelectObjects", mark);
             var sel = SelMgr;
             if (sel == null) return;
             var data = sel.CreateSelectData();
             data.Mark = mark;
+            _selBusy = true;
+            try
+            {
             foreach (var o in objs)
             {
                 try
@@ -786,6 +1069,8 @@ namespace LaserRD
                 }
                 catch (Exception ex) { Log.Write("Re-sélection : " + ex.Message); }
             }
+            }
+            finally { _selBusy = false; }
         }
 
         /// <summary>Exécute une action juste après l'évènement en cours (jamais pendant un appel du PropertyManager).</summary>
@@ -805,18 +1090,31 @@ namespace LaserRD
         {
             if (to < 0 || to >= _st.Traces.Count || to == _st.Cur) return;
             StoreUi(CurTrace, true);
-            ClearMark(MarkTrace);
             _st.Cur = to;
+            // 1) d'abord le panneau, 2) la sélection dans un tour suivant : jamais d'écriture dans le panneau
+            //    au milieu des notifications de sélection (cascade qui faisait planter SolidWorks)
             ShowTrace(CurTrace);
-            SelectObjects(Resolve(CurTrace.Refs, null), MarkTrace);
             RefreshTraceCombo();
             UpdateEnables();
+            ReselectCurrentTrace();
+        }
+
+        /// <summary>Remplace, dans un tour suivant, les entités de la zone du tracé par celles du tracé courant.</summary>
+        private void ReselectCurrentTrace()
+        {
+            var tr = CurTrace;
+            Defer(() =>
+            {
+                if (tr != CurTrace) return;
+                ClearMark(MarkTrace);
+                SelectObjects(Resolve(tr.Refs, null), MarkTrace);
+                _selDirty = false;
+            });
         }
 
         private void AddTrace()
         {
             StoreUi(CurTrace, true);
-            ClearMark(MarkTrace);
             var t = new Trace
             {
                 Name = "Tracé " + (_st.Traces.Count + 1),
@@ -830,6 +1128,7 @@ namespace LaserRD
             ShowTrace(t);
             RefreshTraceCombo();
             UpdateEnables();
+            ReselectCurrentTrace();
             Info("Nouveau tracé : choisissez son type, puis sélectionnez ses contours ou surfaces.");
         }
 
@@ -837,13 +1136,12 @@ namespace LaserRD
         {
             if (_st.Traces.Count <= 1) { Info("Il faut garder au moins un tracé."); return; }
             string n = CurTrace.Name;
-            ClearMark(MarkTrace);
             _st.Traces.RemoveAt(_st.Cur);
             _st.Cur = Math.Max(0, Math.Min(_st.Cur, _st.Traces.Count - 1));
             ShowTrace(CurTrace);
-            SelectObjects(Resolve(CurTrace.Refs, null), MarkTrace);
             RefreshTraceCombo();
             UpdateEnables();
+            ReselectCurrentTrace();
             Info("Tracé supprimé : " + n);
         }
 
@@ -860,6 +1158,7 @@ namespace LaserRD
         {
             if (!_active || _suppress || _st == null) return;
             try { StoreUi(CurTrace, false); } catch (Exception ex) { Log.Write("KeepParams : " + ex.Message); }
+            ScheduleTraceListRefresh();
         }
 
         // --------------------------------------------------------------------
@@ -880,10 +1179,10 @@ namespace LaserRD
         private void UpdateStartHint()
         {
             if (_lblStartHint == null || _optStartMachine == null) return;
-            bool abs = _optStartMachine.Checked;
+            bool abs = _sStart == 2;
             if (_anchorGrid != null) _anchorGrid.Enabled = !abs;
-            _lblStartHint.Caption = abs ? "Zéro machine : la grille ne sert pas (coordonnées absolues)."
-                : "Pensez au Cadre (Frame) avant de lancer.";
+            SetCap(_lblStartHint, abs ? "Zéro machine : la grille ne sert pas (coordonnées absolues)."
+                : "Pensez au Cadre (Frame) avant de lancer.");
         }
 
         /// <summary>Enregistrement automatique : relancé à chaque modification, exécuté 0,8 s après la dernière.</summary>
@@ -907,14 +1206,14 @@ namespace LaserRD
 
         private void CfgInfo(string text)
         {
-            if (_lblCfg != null) _lblCfg.Caption = text.Length > 200 ? text.Substring(0, 200) + "..." : text;
+            if (_lblCfg != null) SetCap(_lblCfg, text.Length > 200 ? text.Substring(0, 200) + "..." : text);
         }
 
         /// <summary>Un clic dans l'explorateur intégré remplit le champ correspondant.</summary>
         private void SetPathFromTree(IPropertyManagerPageTextbox box, string path)
         {
             if (!_active) return;
-            box.Text = path;
+            SetT(box, path);
             ScheduleConfigSave();
         }
 
@@ -926,36 +1225,36 @@ namespace LaserRD
         /// <summary>Indications sous les chemins : ce qui sera réellement utilisé.</summary>
         private void UpdatePathHints()
         {
-            string f = (_txtCfgFolder?.Text ?? "").Trim().Trim('"');
+            string f = T(_txtCfgFolder).Trim().Trim('"');
             if (_lblFolderHint != null)
-                _lblFolderHint.Caption = f.Length == 0 ? "Vide : dossier de la pièce."
-                    : Directory.Exists(f) ? "✓ Dossier valide." : "⚠ Dossier introuvable (créé au 1er enregistrement).";
-            string l = (_txtCfgLib?.Text ?? "").Trim().Trim('"');
+                SetCap(_lblFolderHint, f.Length == 0 ? "Vide : dossier de la pièce."
+                    : Directory.Exists(f) ? "✓ Dossier valide." : "⚠ Dossier introuvable (créé au 1er enregistrement).");
+            string l = T(_txtCfgLib).Trim().Trim('"');
             if (_lblLibHint != null)
             {
                 bool ok = false;
                 try { ok = LibPathValid(l); } catch { }
-                _lblLibHint.Caption = l.Length == 0 ? "Vide : bibliothèque personnelle (AppData)."
+                SetCap(_lblLibHint, l.Length == 0 ? "Vide : bibliothèque personnelle (AppData)."
                     : !ok ? "⚠ Chemin non retenu : choisir un fichier .json dans un dossier existant."
-                    : File.Exists(l) ? "✓ Fichier utilisé." : "✓ Nouveau fichier : la bibliothèque actuelle y sera copiée.";
+                    : File.Exists(l) ? "✓ Fichier utilisé." : "✓ Nouveau fichier : la bibliothèque actuelle y sera copiée.");
             }
         }
 
         private void SaveConfig()
         {
             string oldLib = Path.GetFullPath(_cfg.LibraryPathOrDefault);
-            int c = _cmbCtl.CurrentSelection;
+            int c = Sel(_cmbCtl);
             _cfg.Controller = c >= 0 && c < Controllers.Names.Length ? Controllers.Names[c] : "RDC6442G";
-            _cfg.SaveFolder = (_txtCfgFolder.Text ?? "").Trim().Trim('"');
-            string lib = (_txtCfgLib.Text ?? "").Trim().Trim('"');
+            _cfg.SaveFolder = T(_txtCfgFolder).Trim().Trim('"');
+            string lib = T(_txtCfgLib).Trim().Trim('"');
             bool libOk = false;
             try { libOk = LibPathValid(lib); } catch { }
             if (libOk) _cfg.LibraryPath = lib;     // un chemin incomplet (en cours de saisie) n'est pas retenu
-            _cfg.Orientation = _corTR.Checked ? 1 : _corBL.Checked ? 2 : _corBR.Checked ? 3 : 0;
+            _cfg.Orientation = _sOrient;
             _cfg.DefaultAnchor = Math.Max(0, Math.Min(8, _anchorGrid?.Selected ?? _cfg.DefaultAnchor));
             _cfg.StartMode = (int)Start;
-            _cfg.BedWidth = _numBedW.Value;
-            _cfg.BedHeight = _numBedH.Value;
+            _cfg.BedWidth = V(_numBedW);
+            _cfg.BedHeight = V(_numBedH);
             _cfg.Save();
 
             // Changement de bibliothèque : on lit le fichier s'il existe, sinon on y recopie la bibliothèque actuelle
@@ -967,8 +1266,8 @@ namespace LaserRD
                 else { _lib.Save(newLib); msg += " Bibliothèque copiée dans le nouveau fichier."; }
                 RefreshCombo(0); ApplyMaterial(0); LoadEditor(0); KeepParams();
             }
-            if (_cfg.SaveFolder.Length > 0) _txtFolder.Text = _cfg.SaveFolder;
-            _lblCorner.Caption = CornerText();
+            if (_cfg.SaveFolder.Length > 0) SetT(_txtFolder, _cfg.SaveFolder);
+            SetCap(_lblCorner, CornerText());
             UpdatePathHints();
             CfgInfo(msg);
             Log.Write(msg + " " + LaserConfig.ConfigPath);
@@ -1002,14 +1301,14 @@ namespace LaserRD
             _suppress = true;
             try
             {
-                _cmbCtl.CurrentSelection = 0;
-                _txtCfgFolder.Text = d.SaveFolder;
-                _txtCfgLib.Text = d.LibraryPath;
-                _corTL.Checked = true;
-                _optStartMachine.Checked = true;
+                SetSel(_cmbCtl, 0);
+                SetT(_txtCfgFolder, d.SaveFolder);
+                SetT(_txtCfgLib, d.LibraryPath);
+                SetOpt(_corTL); _sOrient = 0;
+                SetOpt(_optStartMachine); _sStart = 2;
                 if (_anchorGrid != null) _anchorGrid.Selected = d.DefaultAnchor;
-                _numBedW.Value = d.BedWidth;
-                _numBedH.Value = d.BedHeight;
+                SetV(_numBedW, d.BedWidth);
+                SetV(_numBedH, d.BedHeight);
             }
             finally { _suppress = false; }
             SaveConfig();
@@ -1106,11 +1405,15 @@ namespace LaserRD
                 });
             }
             Log.Write("Export : " + layers.Count + " calque(s) calculé(s)");
+            for (int li = 0; li < layers.Count; li++)   // valeurs réellement écrites dans le .rd (contrôle)
+                Log.Write(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "Export : calque {0} vitesse {1} mm/s, puissance min {2} % / max {3} %, couleur #{4:X6}",
+                    li, layers[li].SpeedMmPerS, layers[li].MinPowerPercent, layers[li].MaxPowerPercent, layers[li].Color));
 
             // Dossier et nom saisis dans le panneau : AUCUNE fenêtre modale pendant que le panneau est ouvert
-            string folder = (_txtFolder.Text ?? "").Trim().Trim('"');
+            string folder = T(_txtFolder).Trim().Trim('"');
             if (folder.Length == 0) folder = DefaultFolder(docPath);
-            string name = (_txtFile.Text ?? "").Trim();
+            string name = T(_txtFile).Trim();
             bool hasEng = jobs.Any(j => j.T.Engrave), hasCut = jobs.Any(j => !j.T.Engrave);
             if (name.Length == 0) name = DefaultFileName(docPath, hasEng && hasCut ? 2 : hasEng ? 1 : 0, jobs.Last().T.Params);
             foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
@@ -1124,7 +1427,7 @@ namespace LaserRD
             new RuidaWriter(_cfg.Magic) { Start = Start }.Save(tmp, layers);
             if (File.Exists(file)) File.Delete(file);
             File.Move(tmp, file);
-            if (_chkSvg.Checked)
+            if (_lastSvg)
             {
                 var all = layers.SelectMany(l => l.Paths).ToList();
                 File.WriteAllText(Path.ChangeExtension(file, ".svg"), RuidaWriter.ToSvg(all));
@@ -1141,10 +1444,11 @@ namespace LaserRD
             double jw = bounds[2] - bounds[0], jh = bounds[3] - bounds[1];
             if ((_cfg.BedWidth > 0 && jw > _cfg.BedWidth) || (_cfg.BedHeight > 0 && jh > _cfg.BedHeight))
                 msg += string.Format("\nAttention : le travail ({0:0} x {1:0} mm) dépasse la zone de travail ({2:0} x {3:0} mm).", jw, jh, _cfg.BedWidth, _cfg.BedHeight);
-            if (_chkSvg.Checked) msg += "\nAperçu .svg enregistré.";
+            if (_lastSvg) msg += "\nAperçu .svg enregistré.";
             if (open > 0) msg += "\nAttention : " + open + " contour(s) ouvert(s) sans kerf.";
             if (ex.Warnings.Count > 0) msg += "\n" + string.Join("\n", ex.Warnings.Distinct());
             Info(msg);
+            Log.Write("PMP SetMessage3 (compte rendu)");
             _page?.SetMessage3(msg, (int)swPropertyManagerPageMessageVisibility.swImportantMessageBox,
                 (int)swPropertyManagerPageMessageExpanded.swMessageBoxExpand, "Programme enregistré");
             Popup(msg, false);
@@ -1188,12 +1492,14 @@ namespace LaserRD
         {
             var m = t.Params;
             var pieces = new List<Polyline2D>();
-            foreach (var o in objs) ex.AddEntity(o, plane, pieces);
+            int nFaces, nEdges;
+            ex.AddCutProfile(objs, plane, pieces, out nFaces, out nEdges);   // faces -> arêtes de leurs boucles, sans doublon
             var loops = Geometry2D.Chain(pieces, 0.01);
             open += loops.Count(l => !l.Closed);
             var kerfed = Geometry2D.ApplyKerf(loops, m.Kerf, m.Side, t.InvertHoles);
-            summary = string.Format("découpe, {0} contour(s) x {1} passe(s), {2} mm/s, {3} %, kerf {4} {5}",
-                loops.Count, m.CutPassesOrDefault, m.Speed, m.Power, m.Kerf, m.KerfSide);
+            string src = nFaces > 0 ? string.Format(" (profil de {0} face(s), {1} arête(s))", nFaces, nEdges) : "";
+            summary = string.Format("découpe, {0} contour(s){6} x {1} passe(s), {2} mm/s, {3} %, kerf {4} {5}",
+                loops.Count, m.CutPassesOrDefault, m.Speed, m.Power, m.Kerf, m.KerfSide, src);
             return Geometry2D.OrderForCutting(kerfed);
         }
 
@@ -1236,7 +1542,7 @@ namespace LaserRD
 
         private void Info(string text)
         {
-            if (_lblInfo != null) _lblInfo.Caption = text.Length > 200 ? text.Substring(0, 200) + "..." : text;
+            if (_lblInfo != null) SetCap(_lblInfo, text.Length > 200 ? text.Substring(0, 200) + "..." : text);
         }
 
         // --------------------------------------------------------------------
@@ -1244,6 +1550,9 @@ namespace LaserRD
         // --------------------------------------------------------------------
         public void OnButtonPress(int Id)
         {
+            Log.Write("Évènement bouton " + Id);
+            PanelBack();
+            Wake();
             try
             {
                 switch (Id)
@@ -1272,7 +1581,7 @@ namespace LaserRD
                         break;
                     case BtnTraceRename:
                         {
-                            string nn = (_txtTrace.Text ?? "").Trim();
+                            string nn = T(_txtTrace).Trim();
                             if (nn.Length == 0) { Info("Saisissez un nom de tracé."); break; }
                             CurTrace.Name = nn;
                             StoreUi(CurTrace, true);
@@ -1308,15 +1617,15 @@ namespace LaserRD
                     case BtnLibFromWork:
                         {
                             var w = CurrentMaterial();
-                            w.Name = string.IsNullOrWhiteSpace(_txtName.Text) ? w.Name : _txtName.Text.Trim();
-                            w.Thickness = _numThick.Value;
+                            w.Name = string.IsNullOrWhiteSpace(T(_txtName)) ? w.Name : T(_txtName).Trim();
+                            w.Thickness = V(_numThick);
                             ShowInEditor(w, true);
                             LibInfo("● Réglages de l'onglet Travail recopiés (à enregistrer).");
                         }
                         break;
                     case BtnLibDel:
                         {
-                            int i = _cmbLib.CurrentSelection;
+                            int i = Sel(_cmbLib);
                             if (i >= 0 && i < _lib.Materials.Count && (DateTime.Now - _confirmDelete).TotalSeconds > 5)
                             {
                                 // Prévention d'erreur sans fenêtre modale : un 2e clic dans les 5 s confirme
@@ -1356,7 +1665,7 @@ namespace LaserRD
                         break;
                     case BtnOpenFolder:
                         {
-                            string f = (_txtFolder.Text ?? "").Trim().Trim('"');
+                            string f = T(_txtFolder).Trim().Trim('"');
                             if (f.Length > 0 && Directory.Exists(f)) Process.Start("explorer.exe", "\"" + f + "\"");
                             else Info("Dossier introuvable : " + f);
                         }
@@ -1377,6 +1686,29 @@ namespace LaserRD
 
         public void OnOptionCheck(int Id)
         {
+            Log.Write("Évènement option " + Id);
+            foreach (var kv in _ids) if (kv.Value == Id) { MarkOpt(kv.Key); break; }
+            PanelBack();
+            Wake();
+            // mémorise l'option cochée (seule source de vérité ensuite : jamais de lecture de .Checked)
+            switch (Id)
+            {
+                case OptStartCurrent: _sStart = 0; break;
+                case OptStartOrigin: _sStart = 1; break;
+                case OptStartMachine: _sStart = 2; break;
+                case OptCorTL: _sOrient = 0; break;
+                case OptCorTR: _sOrient = 1; break;
+                case OptCorBL: _sOrient = 2; break;
+                case OptCorBR: _sOrient = 3; break;
+                case OptOut: _sSide = KerfSide.Out; break;
+                case OptIn: _sSide = KerfSide.In; break;
+                case OptOn: _sSide = KerfSide.On; break;
+                case LOptOut: _sLibSide = KerfSide.Out; break;
+                case LOptIn: _sLibSide = KerfSide.In; break;
+                case LOptOn: _sLibSide = KerfSide.On; break;
+                case OptCut: if (!_suppress) _sEngrave = false; break;
+                case OptEngrave: if (!_suppress) _sEngrave = true; break;
+            }
             if (!_active) return;   // évènements émis pendant la construction : ignorés
             if (Id == OptOut || Id == OptIn || Id == OptOn) KeepParams();
             if ((Id == LOptOut || Id == LOptIn || Id == LOptOn) && !_suppress) SetDirty(true);
@@ -1392,10 +1724,13 @@ namespace LaserRD
 
         public void OnComboboxSelectionChanged(int Id, int Item)
         {
+            Log.Write("Évènement liste " + Id + " = " + Item);
+            _vSel[Id] = Item;
+            PanelBack();
+            Wake();
             if (!_active) return;
             if (_suppress) return;
             if (Id == CmbMat) { ApplyMaterial(Item); KeepParams(); }
-            if (Id == CmbTrace) { int to = Item; Defer(() => SwitchTrace(to)); }
             if (Id == CmbLib)
             {
                 bool lost = _libDirty;
@@ -1409,6 +1744,7 @@ namespace LaserRD
 
         public void OnClose(int Reason)
         {
+            Log.Write("Évènement fermeture " + Reason);
             // NE RIEN LIRE dans le panneau ni dans SolidWorks ici : pendant la fermeture, les contrôles sont en
             // cours de destruction (lire un bouton d'option faisait planter SolidWorks). Les tracés sont déjà
             // à jour : ils sont mémorisés au fil des modifications.
@@ -1422,6 +1758,8 @@ namespace LaserRD
             try { _anchorGrid?.Dispose(); } catch { }
             _anchorGrid = null;
             try { _cfgTimer?.Stop(); _cfgTimer?.Dispose(); } catch { }
+            try { _listTimer?.Stop(); _listTimer?.Dispose(); } catch { }
+            _listTimer = null;
             _cfgTimer = null;
             foreach (var c in _hosted) { try { c.Dispose(); } catch { } }
             _hosted.Clear();
@@ -1431,13 +1769,32 @@ namespace LaserRD
         // Événements non utilisés (obligatoires pour l'interface)
         public void AfterActivation()
         {
+            // AUCUN appel à SolidWorks ni au panneau ici, ni dans un minuteur lancé d'ici : la page finit de
+            // s'afficher (commandes internes) et tout appel à ce moment-là plantait SolidWorks.
+            // La re-sélection des entités mémorisées attend la première action de l'utilisateur (Wake).
             _active = true;
-            Log.Write("Panneau : affiché");
-            try { UpdateEnables(); } catch (Exception ex) { Log.Write("UpdateEnables : " + ex); }
-            Defer(RestoreSelections);
+            _shownAt = DateTime.Now;
+            _pendingWake = true;
+            Log.Write("Panneau : affiché (LaserRD " + VersionText + ")");
             ButtonBar.OnError = ex => Log.Write("Bouton : " + ex);
-            Defer(() => { _treeFolder?.ShowPath(_cfg.SaveFolder); _treeLib?.ShowPath(_cfg.LibraryPathOrDefault); SetDirty(false); });
+            Defer(() => { _treeFolder?.ShowPath(_cfg.SaveFolder); _treeLib?.ShowPath(_cfg.LibraryPathOrDefault); });
         }
+        private bool _pendingWake;
+        private DateTime _shownAt;
+
+        /// <summary>
+        /// Première action de l'utilisateur après l'affichage : on re-sélectionne alors les entités mémorisées
+        /// (face de projection, tracé courant). Ignoré pendant 1,5 s après l'affichage (évènements automatiques).
+        /// </summary>
+        private void Wake()
+        {
+            if (!_pendingWake || !_active) return;
+            if ((DateTime.Now - _shownAt).TotalMilliseconds < 1500) return;
+            _pendingWake = false;
+            Log.Write("Panneau : première action, re-sélection");
+            Defer(() => { RestoreSelections(); ApplyGroupVisibility(); });
+        }
+
         public bool OnHelp() => true;
         public bool OnPreviousPage() => true;
         public bool OnNextPage() => true;
@@ -1453,7 +1810,9 @@ namespace LaserRD
             int tab = Id;
             _curTab = tab;
             Log.Write("Onglet " + tab);
-            Defer(() => ShowTabHosts(tab));
+            PanelBack();
+            Wake();
+            Defer(() => { ShowTabHosts(tab); ApplyPending(tab); });
             SafeCollect();
             return true;
         }
@@ -1477,32 +1836,51 @@ namespace LaserRD
         public void OnGroupCheck(int Id, bool Checked) { }
         public void OnCheckboxCheck(int Id, bool Checked)
         {
+            PanelBack();
+            Wake();
+            Log.Write("Évènement case " + Id + " = " + Checked);
+            foreach (var kv in _ids) if (kv.Value == Id) { _vChk[kv.Key] = Checked; break; }
             if (Id == ChkSvg) _lastSvg = Checked;
             if (Id == ChkEngOutline) _lastOutline = Checked;
+            if (Id == ChkHoles) _sHoles = Checked;
             if (Id == ChkEngOutline || Id == ChkHoles) KeepParams();
         }
         public void OnTextboxChanged(int Id, string Text)
         {
+            _vTxt[Id] = Text ?? "";
+            PanelBack();
+            Wake();
             if (!_active || _suppress) return;
             if (Id == TxtName) SetDirty(true);
             if (Id == TxtCfgFolder || Id == TxtCfgLib) { UpdatePathHints(); ScheduleConfigSave(); }
         }
         public void OnNumberboxChanged(int Id, double Value)
         {
+            _vNum[Id] = Value;
+            PanelBack();
+            Wake();
             if (Id < GrpLib) KeepParams();   // champs de l'onglet Travail
             else if (Id == NumBedW || Id == NumBedH) ScheduleConfigSave();
             else if (_active && !_suppress && (Id == NumThick || (Id >= LNumSpeed && Id <= LNumEngPasses))) SetDirty(true);
         }
         public void OnComboboxEditChanged(int Id, string Text) { }
-        public void OnListboxSelectionChanged(int Id, int Item) { }
+        public void OnListboxSelectionChanged(int Id, int Item)
+        {
+            Log.Write("Évènement liste des tracés " + Id + " = " + Item);
+            _vSel[Id] = Item;
+            PanelBack();
+            Wake();
+            if (!_active || _suppress) return;
+            if (Id == CmbTrace && Item >= 0) { int to = Item; Defer(() => SwitchTrace(to)); }
+        }
         public void OnSelectionboxFocusChanged(int Id) { }
         public void OnSelectionboxListChanged(int Id, int Count)
         {
             // AUCUN appel à SolidWorks ici : lire la sélection pendant que l'utilisateur clique des arêtes
             // faisait planter SolidWorks (GetSelectedObjectMark / GetPersistReference3). On note seulement
             // que la sélection a changé ; elle est mémorisée plus tard, à un moment calme (voir SafeCollect).
-            if (!_active || !_ready || _suppress) return;
-            if (Id == SelTrace || Id == SelFace) _selDirty = true;
+            if (!_active || _suppress || _selBusy) return;
+            if (Id == SelTrace || Id == SelFace) _selDirty = true;   // pas de Wake ici : jamais d'appel pendant une sélection
         }
 
         /// <summary>
@@ -1518,6 +1896,7 @@ namespace LaserRD
                 if (!_ready) return;
                 CurTrace.Refs = CollectRefs(MarkTrace);
                 _st.ProjRef = CollectRefs(MarkFace).FirstOrDefault() ?? _st.ProjRef;
+                ScheduleTraceListRefresh();   // nombre d'entités affiché dans la liste
             });
         }
         public void OnSelectionboxCalloutCreated(int Id) { }
@@ -1530,7 +1909,10 @@ namespace LaserRD
         public void OnPopupMenuItemUpdate(int Id, ref int retval) { }
         public void OnGainedFocus(int Id)
         {
+            Log.Write("Évènement focus " + Id);
             // L'utilisateur passe à un autre champ : la sélection en cours est terminée
+            PanelBack();
+            Wake();
             if (Id != SelTrace && Id != SelFace) SafeCollect();
         }
         public void OnLostFocus(int Id) { }

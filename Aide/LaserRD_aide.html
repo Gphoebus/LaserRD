@@ -51,6 +51,7 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
     <li><a href="#pasapas">Pas à pas : un fichier .rd prêt pour la machine</a></li>
     <li><a href="#mesure">Mesurer le kerf d'un matériau</a></li>
     <li><a href="#depannage">Dépannage</a></li>
+    <li><a href="#installation">Installer LaserRD sur un autre poste</a></li>
     <li><a href="#glossaire">Glossaire</a></li>
   </ol>
 </nav>
@@ -72,9 +73,11 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <h2>2. Ouvrir le panneau</h2>
 <ol>
   <li>Ouvrir une pièce dans SolidWorks.</li>
-  <li>Onglet <b>Laser RD</b> du CommandManager (ou menu <i>Laser RD</i>) : cliquer <b>Export découpe laser (.rd)</b>.</li>
-  <li>Le panneau « Découpe laser (.rd) » s'affiche à gauche, à la place de l'arbre de création. Il a trois onglets : <b>Travail</b>, <b>Bibliothèque</b>, <b>Configuration</b>.</li>
+  <li>Dans le <b>volet de gauche</b> de la pièce, à côté des onglets FeatureManager, PropertyManager, ConfigurationManager et DisplayManager, cliquer l'onglet à l'icône <b>Laser RD</b>. Il est ajouté automatiquement à chaque pièce ouverte. On peut aussi passer par l'onglet <b>Laser RD</b> du CommandManager ou le menu <i>Outils &gt; Laser RD &gt; Export découpe laser (.rd)</i> : l'onglet Laser RD s'affiche.</li>
+  <li>L'onglet « Laser RD » contient trois onglets : <b>Travail</b>, <b>Bibliothèque</b>, <b>Configuration</b>. Pour revenir à l'arbre de création, cliquer l'onglet FeatureManager ; les tracés de la pièce restent mémorisés tant qu'elle est ouverte.</li>
+  <li>Le volet de gauche s'élargit en tirant son bord droit. Pour voir l'arbre et LaserRD en même temps : faire glisser la petite barre en haut du volet vers le bas pour le partager en deux, puis choisir l'arbre de création dans la partie haute ; Laser RD reste dans la partie basse.</li>
 </ol>
+<p><b>Principe de sélection</b> : on sélectionne normalement dans SolidWorks (faces, arêtes, esquisses, plans, avec Ctrl pour plusieurs), puis on clique <b>Prendre la sélection</b> dans l'onglet Laser RD. LaserRD mémorise alors ces entités (même en revenant à l'arbre de création, tant que la pièce est ouverte). Le bouton <b>Montrer</b> les resélectionne dans le modèle pour vérifier.</p>
 <p class="note">Si l'onglet Laser RD n'apparaît pas : <i>Outils &gt; Compléments</i>, cocher <b>LaserRD</b> (colonnes « Compléments actifs » et « Démarrage »).</p>
 </section>
 
@@ -85,23 +88,24 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <h3>1. Plaque (projection)</h3>
 <table>
 <tr><th>Champ</th><th>Rôle</th></tr>
-<tr><td>Face ou plan de projection</td><td>Face plane du dessus de la plaque, ou plan de référence (ex. <i>Plan de dessus</i>). La pièce est vue selon la normale de cette face. Choisir un <b>plan</b> quand la face du dessus doit elle-même être gravée : une face ne peut pas être dans deux zones de sélection.</td></tr>
+<tr><td>Prendre la sélection</td><td>Sélectionner dans SolidWorks la face plane du dessus de la plaque, ou un plan de référence (ex. <i>Plan de dessus</i>), puis cliquer ce bouton. La pièce est vue selon la normale de cette face. Le nom de la face ou du plan s'affiche dans le groupe.</td></tr>
+<tr><td>Montrer</td><td>Resélectionne dans le modèle la face ou le plan mémorisé.</td></tr>
 </table>
 
 <h3>2. Tracés (calques)</h3>
 <p>Un <b>tracé</b> = un ensemble d'entités + un type de travail + des réglages. Chaque tracé devient un calque du fichier .rd, avec sa propre couleur. Au départ, il y a deux tracés : « Gravure » et « Découpe ».</p>
 <table>
 <tr><th>Champ</th><th>Rôle</th></tr>
-<tr><td>Tracé courant</td><td>Liste des tracés (nom, type, nombre d'entités). Choisir un tracé affiche ses entités et ses réglages ; le tracé quitté est mémorisé automatiquement.</td></tr>
-<tr><td>Ajouter / Renommer / Supprimer</td><td><b>Ajouter</b> crée un tracé vide avec les réglages du tracé courant. <b>Renommer</b> applique le nom saisi dans « Nom ». <b>Supprimer</b> enlève le tracé courant (les entités du modèle ne sont pas touchées ; il reste toujours au moins un tracé).</td></tr>
-<tr><td>Nom</td><td>Nom du tracé (ex. « Logo », « Trous », « Contour »).</td></tr>
+<tr><td>Liste des tracés</td><td>Tableau toujours visible, comme les calques de RDWorks : une <b>pastille de la couleur du calque</b>, puis les colonnes <i>Tracé</i>, <i>Travail</i> (découpe / gravure), <i>Réglages</i> (vitesse, puissance, passes) et <i>Entités</i>. Un clic sur une ligne choisit le tracé : ses réglages s'affichent en dessous. Tout est mémorisé immédiatement, il n'y a rien à valider.</td></tr>
+<tr><td>Ajouter / Supprimer / ▲ / ▼</td><td><b>Ajouter</b> crée un tracé vide avec les réglages du tracé choisi. <b>Supprimer</b> enlève le tracé choisi (le modèle n'est pas touché ; il reste toujours au moins un tracé). <b>▲ ▼</b> changent l'ordre (ordre d'exécution sur la machine, gravures d'abord).</td></tr>
+<tr><td>Nom</td><td>Nom du tracé (ex. « Logo », « Trous », « Contour ») : modifié directement, la liste suit.</td></tr>
 <tr><td>Type de travail</td><td><b>Découpe</b> : le laser traverse la plaque, avec kerf. <b>Gravure</b> : les faces sont remplies de lignes, les arêtes / esquisses sont marquées en trait.</td></tr>
-<tr><td>Contours / surfaces</td><td>Zone de sélection : arêtes, segments d'esquisse, esquisses entières, faces. Pour une découpe, une face donne son contour ; pour une gravure, une face est remplie.</td></tr>
+<tr><td>Entités : Prendre la sélection / Ajouter / Montrer / Vider</td><td>Sélectionner dans SolidWorks faces, arêtes, segments d'esquisse ou esquisses entières (on peut mélanger), puis <b>Prendre la sélection</b> (remplace les entités du tracé) ou <b>Ajouter</b> (les ajoute). <b>Montrer</b> les resélectionne dans le modèle ; <b>Vider</b> les retire du tracé. <b>Découpe</b> : une face donne le profil formé par ses arêtes (contour extérieur <i>et</i> trous) ; plusieurs faces voisines donnent le contour de leur réunion ; on peut ajouter des arêtes isolées. <b>Gravure</b> : une face est remplie, une arête est marquée en trait.</td></tr>
 </table>
 <p class="note">Ordre d'exécution sur la machine : <b>toutes les gravures, puis toutes les découpes</b>, dans l'ordre de la liste. La pièce n'est libérée de la plaque qu'à la fin, donc elle ne bouge pas pendant la gravure. Si aucun tracé n'a d'entité, le contour de la face de projection est découpé.</p>
 
 <h3>3. Réglages du tracé</h3>
-<p>Le choix du <b>matériau</b> remplit les réglages ; on peut ensuite les ajuster pour ce travail seulement. Seul le groupe utile est affiché : <b>Découpe</b> pour un tracé de découpe, <b>Gravure</b> pour un tracé de gravure.</p>
+<p>Le choix du <b>matériau</b> remplit les réglages ; on peut ensuite les ajuster pour ce travail seulement. Seul le groupe qui correspond au type du tracé est affiché : <b>Découpe</b> ou <b>Gravure</b>.</p>
 <table>
 <tr><th>Découpe</th><th>Rôle</th></tr>
 <tr><td>Vitesse (mm/s)</td><td>Vitesse d'avance pendant la découpe. Unité Ruida : <b>mm/s</b> (20 mm/s = 1 200 mm/min).</td></tr>
@@ -123,11 +127,11 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <h3>4. Programme .rd</h3>
 <table>
 <tr><th>Champ</th><th>Rôle</th></tr>
-<tr><td>Dossier</td><td>Dossier où le .rd est écrit (ex. la clé USB). Rempli avec le dossier de la Configuration, sinon le dossier de la pièce.</td></tr>
+<tr><td>Dossier</td><td>Dossier où le .rd est écrit (ex. la clé USB). Rempli avec le dossier de la Configuration, sinon le dossier de la pièce. Le bouton <b>…</b> ouvre la fenêtre Windows de choix de dossier.</td></tr>
 <tr><td>Nom</td><td>Vide = nom automatique : <code>pièce_travail_matériau_épaisseur.rd</code>.</td></tr>
 <tr><td>Aperçu .svg en plus</td><td>Écrit un .svg à côté du .rd pour vérifier la géométrie dans un navigateur.</td></tr>
 <tr><td>Ligne « Départ : … »</td><td>Rappel des réglages de la Configuration qui changent le résultat (démarrage du cycle, contrôleur, orientation si elle n'est pas standard).</td></tr>
-<tr><td>Enregistrer le programme .rd</td><td>Bouton principal : calcule les trajets et écrit le fichier. Un compte rendu s'affiche : dimensions, calques dans l'ordre d'exécution, réglages, avertissements.</td></tr>
+<tr><td>Enregistrer le programme .rd</td><td>Bouton principal : calcule les trajets et écrit le fichier. Le compte rendu s'affiche dans la zone en bas du groupe : dimensions, calques dans l'ordre d'exécution, réglages, avertissements.</td></tr>
 <tr><td>Ouvrir le dossier</td><td>Ouvre le dossier dans l'Explorateur Windows.</td></tr>
 </table>
 </section>
@@ -155,7 +159,7 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <tr><th>Champ</th><th>Rôle</th></tr>
 <tr><td>Enregistrer le matériau</td><td>Ajoute le matériau, ou le remplace s'il existe déjà (même nom + même épaisseur).</td></tr>
 <tr><td>Ligne d'état</td><td>« ● Modifications non enregistrées » tant que l'éditeur diffère de la bibliothèque ; « ✓ Enregistré » ensuite.</td></tr>
-<tr><td>Copier l'onglet Travail</td><td>Recopie dans l'éditeur les réglages ajustés dans l'onglet Travail : pratique après un essai réussi.</td></tr>
+<tr><td>Copier le tracé choisi</td><td>Recopie dans l'éditeur les réglages du tracé choisi dans l'onglet Travail : pratique après un essai réussi.</td></tr>
 <tr><td>Fichier JSON</td><td>Ouvre le fichier de la bibliothèque dans le Bloc-notes (utilisateurs avancés ; rouvrir ensuite le panneau).</td></tr>
 </table>
 </section>
@@ -167,16 +171,18 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <tr><th>Groupe / champ</th><th>Rôle</th></tr>
 <tr><td>Machine &gt; Contrôleur</td><td><b>RDC6442G</b> : codage du fichier .rd (clé 0x88, commune aux RDC644x).</td></tr>
 <tr><td>Machine &gt; Orientation du tracé</td><td><b>Standard (comme RDWorks)</b>, recommandé : le fichier est écrit vu de dessus, X vers la droite, Y vers le bas. C'est le contrôleur qui tient compte du coin du zéro machine. Miroir gauche/droite, miroir haut/bas et rotation 180° servent seulement à corriger une machine qui découperait à l'envers.</td></tr>
-<tr><td>Machine &gt; Zone de travail X / Y (mm)</td><td>Courses utiles de la machine. Si elles sont renseignées, le compte rendu prévient quand le travail dépasse. 0 = pas de contrôle.</td></tr>
+<tr><td>Machine &gt; Zone de travail X / Y (mm)</td><td>Courses utiles de la machine. Par défaut <b>500 × 300 mm</b>. Si elles sont renseignées, le compte rendu prévient quand le travail dépasse. 0 = pas de contrôle.</td></tr>
 <tr><td>Démarrage du cycle &gt; Le travail démarre depuis</td><td><b>la position actuelle de la tête</b>, <b>l'origine définie</b> (touche <i>Origin</i> du pupitre) ou <b>le zéro machine</b> (coordonnées absolues). Ce choix est mémorisé pour les prochaines ouvertures.</td></tr>
 <tr><td>Démarrage du cycle &gt; Point de la pièce placé sous la tête</td><td>Grille 3 × 3 comme dans RDWorks : coin, milieu d'un côté ou centre de la pièce. Grisée pour « zéro machine », où elle ne sert pas.</td></tr>
-<tr><td>Dossier des programmes .rd</td><td>Dossier proposé dans l'onglet Travail. Cliquer un dossier dans l'<b>explorateur intégré</b> (Documents, Bureau, disques, clés USB, réseau) ou coller un chemin. Vide = dossier de la pièce. Une ligne indique si le dossier est valide.</td></tr>
-<tr><td>Fichier bibliothèque de matériaux</td><td>Cliquer un fichier <code>.json</code>, ou un dossier (<code>materials.json</code> y sera créé avec la bibliothèque actuelle). Un dossier réseau permet d'avoir la même bibliothèque sur tous les postes de la salle. Vide = bibliothèque personnelle (<code>%APPDATA%\LaserRD\materials.json</code>).</td></tr>
+<tr><td>Dossier des programmes .rd</td><td>Dossier proposé dans l'onglet Travail. Bouton <b>Parcourir…</b> (fenêtre Windows) ou chemin collé. Vide = dossier de la pièce. Une ligne indique si le dossier est valide.</td></tr>
+<tr><td>Fichier bibliothèque de matériaux</td><td>Bouton <b>Choisir…</b> : choisir un fichier <code>.json</code> existant, ou taper un nouveau nom (la bibliothèque actuelle y sera copiée). Un dossier réseau permet d'avoir la même bibliothèque sur tous les postes de la salle. Vide = bibliothèque personnelle (<code>%APPDATA%\LaserRD\materials.json</code>).</td></tr>
 
 <tr><td>Réglages et aide &gt; Ouvrir le dossier</td><td>Ouvre le dossier des réglages (configuration, bibliothèque personnelle, journal <code>log.txt</code>).</td></tr>
 <tr><td>Réglages et aide &gt; Valeurs d'usine</td><td>Remet les réglages par défaut. <b>Cliquer une deuxième fois dans les 5 s pour confirmer.</b></td></tr>
+<tr><td>Réglages et aide &gt; Version</td><td>Dernière ligne de l'onglet : numéro de version du complément (ex. 1.0.0.11), à indiquer en cas de problème.</td></tr>
 <tr><td>Réglages et aide &gt; Aide</td><td>Ouvre ce document.</td></tr>
 </table>
+
 </section>
 
 <section id="kerf">
@@ -215,10 +221,18 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <div class="step"><span>3</span><div><b>Vérifier la configuration</b> (une seule fois par poste) : contrôleur RDC6442G, orientation Standard, démarrage du cycle, dossier des programmes (ex. la clé USB), zone de travail de la machine.</div></div>
 <div class="step"><span>4</span><div><b>Projection.</b> Onglet <b>Travail</b>, groupe Projection : cliquer la face du dessus de la plaque (ou le <i>Plan de dessus</i> si cette face doit être gravée).</div></div>
 <div class="step"><span>5</span><div><b>Tracé de gravure</b> (facultatif). Choisir le tracé « Gravure », type <b>Gravure</b>, choisir le matériau, puis sélectionner les faces à remplir et/ou les traits à marquer. Ajuster le pas (0,1 mm) et la puissance.</div></div>
-<div class="step"><span>6</span><div><b>Tracé de découpe.</b> Choisir le tracé « Découpe », type <b>Découpe</b>, choisir le matériau. Sélectionner le contour extérieur et les trous (arêtes du dessus, ou la face du dessus : son contour est pris en entier).</div></div>
+<div class="step"><span>6</span><div><b>Tracé de découpe.</b> Choisir le tracé « Découpe », type <b>Découpe</b>, choisir le matériau. Sélectionner le profil : <b>la face du dessus</b> (le plus simple : contour et trous sont extraits automatiquement) <b>ou</b> les arêtes du contour et des trous, ou un mélange des deux.</div></div>
+<div class="note"><b>Comment LaserRD extrait les arêtes d'une face (découpe)</b><ol>
+<li>Pour chaque face choisie, il lit ses <b>boucles</b> : la boucle extérieure et une boucle par trou.</li>
+<li>Une arête commune à deux faces choisies est une frontière <b>intérieure</b> : elle est supprimée, seul le bord de l'ensemble est découpé.</li>
+<li>Une arête choisie en plus de sa face n'est découpée qu'<b>une fois</b> (pas de double passage).</li>
+<li>Une face vue par la tranche (flanc de la plaque) est ignorée, avec un avertissement : prendre la face du dessus.</li>
+<li>Une face ne peut pas être à la fois dans « 1. Plaque » et dans un tracé : pour sélectionner la face du dessus dans un tracé, prendre le <b>Plan de dessus</b> comme projection.</li>
+<li>Les morceaux sont raboutés en contours fermés, les trous sont reconnus (contour à l'intérieur d'un autre), puis le kerf est appliqué.</li>
+</ol></div>
 <div class="step"><span>7</span><div><b>Kerf.</b> Dans « 3. Réglages du tracé » : kerf = valeur mesurée, côté <b>out : pièce à la cote</b>, <b>Trous à la cote aussi</b> coché. La pièce et ses trous sortiront alors à la cote.</div></div>
 <div class="step"><span>8</span><div><b>Autres tracés</b> (facultatif) : <i>Ajouter un tracé</i> pour des réglages différents (ex. une découpe de détails à vitesse plus faible, une gravure légère). Le renommer.</div></div>
-<div class="step"><span>9</span><div><b>Démarrage du cycle.</b> Onglet <b>Configuration</b>, groupe « Démarrage du cycle » (réglage mémorisé, à vérifier) : pour un TP, « l'origine définie » + la case de la grille où sera la tête (ex. haut droite) ; pour placer la pièce par coordonnées, « le zéro machine ». La ligne « Départ : … » de l'onglet Travail le rappelle.</div></div>
+<div class="step"><span>9</span><div><b>Démarrage du cycle.</b> Onglet <b>Configuration</b>, groupe « Démarrage du cycle » (réglage mémorisé, à vérifier) : pour un TP, « l'origine définie » + la case de la grille où sera la tête (ex. haut gauche) ; pour placer la pièce par coordonnées, « le zéro machine ». La ligne « Départ : … » de l'onglet Travail le rappelle.</div></div>
 <div class="step"><span>10</span><div><b>Enregistrer.</b> Dans « 4. Programme .rd » : vérifier le dossier, laisser le nom vide (nom automatique) ou le saisir, cocher <i>Aperçu .svg</i> si besoin, puis <b>Enregistrer le programme .rd</b>. Lire le compte rendu : dimensions, calques, avertissements (contour ouvert, entité introuvable, dépassement de zone).</div></div>
 <div class="step"><span>11</span><div><b>Contrôler.</b> Ouvrir le .rd dans RDWorks / RDCAM : le dessin doit être identique à la vue de dessus de SolidWorks, gravure en bleu, découpe en rouge.</div></div>
 <div class="step"><span>12</span><div><b>À la machine.</b> Copier le .rd sur la clé USB, le charger sur le pupitre du RDC6442G, placer la plaque, régler la mise au point, positionner la tête (touche <i>Origin</i> si « origine définie »), lancer <b>Cadre (Frame)</b> pour vérifier l'emplacement, puis <b>Start</b>. Rester près de la machine, aspiration et soufflage en marche.</div></div>
@@ -241,12 +255,33 @@ footer{margin-top:40px;border-top:1px solid #ddd;padding-top:10px;color:#777;fon
 <h2>9. Dépannage</h2>
 <table>
 <tr><th>Symptôme</th><th>Que faire</th></tr>
+<tr><td>La machine affiche un débordement en X (ou en Y)</td><td>La pièce sortirait de la zone de travail à partir de la position de la tête. Le compte rendu de l'enregistrement indique jusqu'où la pièce va à gauche, à droite, vers le fond et vers l'avant de la tête. Sur notre machine (zéro machine <b>en haut à gauche</b>) : tête laissée au zéro après l'allumage → case <b>en haut à gauche</b> de la grille (réglage par défaut depuis la version 1.0.0.9) ; tête déplacée au-dessus de la plaque → la case qui correspond au coin de la pièce placé sous la tête, en gardant assez de place du côté où part la pièce. Ou bien démarrage « le zéro machine ». Avant la version 1.0.0.10, l'en-tête du .rd était aussi en cause (boîte englobante mal ordonnée en X) : régénérer les anciens fichiers.</td></tr>
 <tr><td>Le tracé est inversé dans RDCAM</td><td>Onglet Configuration : orientation <b>Standard</b>. Si la machine découpe malgré tout à l'envers, essayer les miroirs.</td></tr>
-<tr><td>« Sélectionnez d'abord une face plane ou un plan »</td><td>Remplir la zone Projection.</td></tr>
+<tr><td>« Sélectionnez d'abord une face plane ou un plan »</td><td>Sélectionner la face du dessus (ou le Plan de dessus) dans le modèle, puis <i>1. Plaque &gt; Prendre la sélection</i>.</td></tr>
+<tr><td>L'onglet Laser RD n'apparaît pas dans le volet de gauche</td><td><i>Outils &gt; Compléments</i> : décocher LaserRD, valider, le recocher. Vérifier que <code>installer.bat</code> a été lancé en administrateur <b>depuis le dossier LaserRD</b> après la génération (il enregistre l'onglet ; le lancer depuis une copie de sauvegarde enregistre la copie). Le journal <code>log.txt</code> indique, à l'ouverture de la pièce, si l'onglet a été créé. Fermer et rouvrir la pièce. Si l'onglet n'apparaît toujours pas, envoyer <code>log.txt</code>.</td></tr>
 <tr><td>Contour ouvert sans kerf</td><td>Des arêtes manquent ou ne se touchent pas : sélectionner la face entière, ou compléter la sélection.</td></tr>
 <tr><td>Entité introuvable</td><td>L'entité d'un tracé a été supprimée ou reconstruite : la resélectionner dans ce tracé.</td></tr>
 <tr><td>La régénération du complément échoue (DLL verrouillée)</td><td>Fermer SolidWorks avant de régénérer et de lancer <code>installer.bat</code>.</td></tr>
 <tr><td>SolidWorks se ferme pendant l'utilisation</td><td>Envoyer le journal <code>%APPDATA%\LaserRD\log.txt</code> (bouton <i>Ouvrir le dossier</i> de la Configuration).</td></tr>
+</table>
+</section>
+
+<section id="installation">
+<h2>Installer LaserRD sur un autre poste</h2>
+<p>LaserRD fonctionne avec <b>SolidWorks 2020, 2021, 2022, 2023, 2024 et 2025</b> (64 bits), sous Windows avec .NET Framework 4.8. Pas besoin de Visual Studio : on utilise le dossier d'installation <code>LaserRD_Installateur_1.0.0.11</code> (ou son ZIP).</p>
+<ol>
+  <li>Copier le dossier sur le poste (ou décompresser <b>tout</b> le ZIP), par exemple sur le Bureau.</li>
+  <li><b>Fermer SolidWorks.</b></li>
+  <li>Clic droit sur <code>install.bat</code> → <b>Exécuter en tant qu'administrateur</b>. La fenêtre affiche les versions de SolidWorks trouvées, copie LaserRD dans <code>C:\Program Files\LaserRD</code> et l'enregistre auprès de SolidWorks.</li>
+  <li>Lancer SolidWorks, ouvrir une pièce : cliquer l'onglet à l'icône <b>Laser RD</b> dans le volet de gauche.</li>
+</ol>
+<table>
+<tr><th>Situation</th><th>Que faire</th></tr>
+<tr><td>« Lancez ce fichier en ADMINISTRATEUR »</td><td>Clic droit sur <code>install.bat</code> → <i>Exécuter en tant qu'administrateur</i>.</td></tr>
+<tr><td>« SolidWorks est ouvert »</td><td>Fermer SolidWorks (vérifier qu'il ne reste pas dans le Gestionnaire des tâches), relancer.</td></tr>
+<tr><td>.NET Framework 4.8 non détecté</td><td>L'installer depuis le site de Microsoft, puis relancer <code>install.bat</code>.</td></tr>
+<tr><td>Pas d'onglet Laser RD</td><td><i>Outils &gt; Compléments</i> : cocher LaserRD (colonne de gauche et « Démarrage »). Si un autre compte Windows utilise SolidWorks, il doit cocher « Démarrage » lui aussi.</td></tr>
+<tr><td>Désinstaller</td><td><code>desinstaller.bat</code> en administrateur. Les réglages et la bibliothèque (<code>%APPDATA%\LaserRD</code>) sont gardés.</td></tr>
 </table>
 </section>
 

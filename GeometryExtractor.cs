@@ -1,4 +1,4 @@
-// ============================================================================
+﻿// ============================================================================
 //  LaserRD - Extraction de la géométrie SolidWorks et projection 2D
 //  Face plane  -> repère 2D (u, v) du plan de projection
 //  Arêtes / segments d'esquisse / esquisses / faces -> polylignes 2D en mm
@@ -6,6 +6,7 @@
 // ============================================================================
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using LaserRD.Core;
@@ -139,6 +140,112 @@ namespace LaserRD
                     Warnings.Add("Entité non prise en charge ignorée.");
                     break;
             }
+        }
+
+        /// <summary>
+        /// Profil de DÉCOUPE à partir d'un mélange de faces, d'arêtes et d'esquisses.
+        /// Algorithme d'extraction des arêtes d'une face :
+        ///  1. pour chaque face sélectionnée, on parcourt ses boucles (ILoop2 : boucle extérieure + boucles des trous)
+        ///     et on compte combien de faces sélectionnées utilisent chaque arête ;
+        ///  2. une arête utilisée par 2 faces sélectionnées est une arête INTÉRIEURE (frontière commune) : supprimée,
+        ///     on ne garde que le bord de la réunion des faces ;
+        ///  3. les arêtes sélectionnées directement sont ajoutées, sans doublon (face + ses arêtes cochées = une seule fois) ;
+        ///  4. une face plane vue par la tranche (perpendiculaire au plan de projection) est ignorée avec un avertissement ;
+        ///  5. les arêtes qui se projettent en un point (arêtes verticales) sont écartées.
+        /// Les morceaux obtenus sont ensuite raboutés (Chain), triés trous / extérieur et décalés du kerf comme des arêtes.
+        /// </summary>
+        public void AddCutProfile(List<object> objs, ProjectionPlane plane, List<Polyline2D> pieces, out int nFaces, out int nEdges)
+        {
+            var edges = new List<IEdge>();
+            var useCount = new List<int>();
+            nFaces = 0;
+            foreach (var face in objs.OfType<IFace2>())
+            {
+                try
+                {
+                    if (IsSideFace(face, plane))
+                    {
+                        Warnings.Add("Face vue par la tranche ignorée (choisissez la face du dessus ou ses arêtes).");
+                        continue;
+                    }
+                    nFaces++;
+                    foreach (var e in FaceEdges(face))
+                    {
+                        int k = IndexOfEdge(edges, e);
+                        if (k < 0) { edges.Add(e); useCount.Add(1); } else useCount[k]++;
+                    }
+                }
+                catch (Exception ex) { Warnings.Add("Face ignorée (erreur : " + ex.Message + ")"); Log.Write("AddCutProfile face : " + ex); }
+            }
+            int shared = useCount.Count(c => c > 1);
+            if (shared > 0) Log.Write("Profil : " + shared + " arête(s) commune(s) entre faces supprimée(s)");
+            var keep = new List<IEdge>();
+            for (int i = 0; i < edges.Count; i++) if (useCount[i] == 1) keep.Add(edges[i]);
+            // arêtes cochées directement : ajoutées si elles ne sont pas déjà dans le profil (ni supprimées comme arêtes communes)
+            foreach (var e in objs.OfType<IEdge>())
+                if (IndexOfEdge(edges, e) < 0 && IndexOfEdge(keep, e) < 0) keep.Add(e);
+            nEdges = keep.Count;
+
+            foreach (var e in keep)
+            {
+                int before = pieces.Count;
+                try
+                {
+                    var pe = FromEdge(e, plane);
+                    if (pe != null && Length(pe) > 1e-3) pieces.Add(pe);
+                }
+                catch (Exception ex) { Warnings.Add("Arête ignorée (erreur : " + ex.Message + ")"); Log.Write("AddCutProfile arête : " + ex); }
+            }
+            // esquisses et segments d'esquisse : traitement habituel
+            foreach (var o in objs) if (!(o is IFace2) && !(o is IEdge)) AddEntity(o, plane, pieces);
+            Log.Write("Profil de découpe : " + nFaces + " face(s), " + nEdges + " arête(s) -> " + pieces.Count + " morceau(x)");
+        }
+
+        /// <summary>Arêtes de toutes les boucles d'une face (extérieure et trous), repli sur GetEdges.</summary>
+        private static List<IEdge> FaceEdges(IFace2 face)
+        {
+            var res = new List<IEdge>();
+            object[] loops = face.GetLoops() as object[];
+            if (loops != null)
+                foreach (object lo in loops)
+                {
+                    var loop = lo as ILoop2;
+                    object[] le = loop?.GetEdges() as object[];
+                    if (le != null) foreach (object e in le) if (e is IEdge ed) res.Add(ed);
+                }
+            if (res.Count == 0)
+                foreach (object e in (object[])face.GetEdges() ?? new object[0]) if (e is IEdge ed) res.Add(ed);
+            return res;
+        }
+
+        /// <summary>Face plane perpendiculaire au plan de projection (son contour se projetterait en traits doublés).</summary>
+        private static bool IsSideFace(IFace2 face, ProjectionPlane plane)
+        {
+            var surf = face.GetSurface() as ISurface;
+            if (surf == null || !surf.IsPlane()) return false;
+            double[] n = face.Normal as double[];
+            if (n == null) return false;
+            double l = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (l < 1e-12) return false;
+            return Math.Abs((n[0] * plane.N[0] + n[1] * plane.N[1] + n[2] * plane.N[2]) / l) < 0.05;
+        }
+
+        private int IndexOfEdge(List<IEdge> list, IEdge e)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (ReferenceEquals(list[i], e)) return i;
+                try { if (_app.IsSame(list[i], e) == (int)swObjectEquality.swObjectSame) return i; }
+                catch { }
+            }
+            return -1;
+        }
+
+        private static double Length(Polyline2D p)
+        {
+            double s = 0;
+            for (int i = 1; i < p.Points.Count; i++) s += Vec2.Dist(p.Points[i - 1], p.Points[i]);
+            return s;
         }
 
         /// <summary>

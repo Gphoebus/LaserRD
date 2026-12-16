@@ -33,6 +33,26 @@ namespace LaserRD
         }
     }
 
+    /// <summary>Version du complément et chemin de l'aide (affichés par l'onglet Laser RD).</summary>
+    internal static class AppInfo
+    {
+        /// <summary>Version lue dans l'assembly (Properties\AssemblyInfo.cs).</summary>
+        public static string VersionText => typeof(AppInfo).Assembly.GetName().Version?.ToString() ?? "?";
+
+        /// <summary>Aide HTML : Aide\ à côté de la DLL, sinon le dossier des sources (bin\Release\..\..\Aide).</summary>
+        public static string HelpPath
+        {
+            get
+            {
+                string dir = Path.GetDirectoryName(typeof(AppInfo).Assembly.Location) ?? "";
+                string p = Path.Combine(dir, "Aide", "LaserRD_aide.html");
+                if (File.Exists(p)) return p;
+                string src = Path.GetFullPath(Path.Combine(dir, "..", "..", "Aide", "LaserRD_aide.html"));
+                return File.Exists(src) ? src : p;
+            }
+        }
+    }
+
     internal static class Bootstrap
     {
         /// <summary>

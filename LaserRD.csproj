@@ -91,11 +91,12 @@
     <Compile Include="Core\MaterialLibrary.cs" />
     <Compile Include="Core\RuidaWriter.cs" />
     <Compile Include="GeometryExtractor.cs" />
-    <Compile Include="HostedControls.cs">
+    <Compile Include="HostedControls.cs" />
+    <Compile Include="SwAddin.cs" />
+    <Compile Include="TaskPane\LaserJob.cs" />
+    <Compile Include="TaskPane\LaserPane.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="LaserPage.cs" />
-    <Compile Include="SwAddin.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
